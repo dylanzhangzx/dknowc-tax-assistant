@@ -146,7 +146,7 @@ def main():
     register_script = Path(__file__).resolve().parent / "register_key.mjs"
     register_script_available = register_script.is_file()
 
-    # 跨平台闸门标记（DW-0115，对齐公文写作 3.9.11）：Windows 的 python3 空壳不执行本
+    # 跨平台闸门标记（对齐公文写作 3.9.11）：Windows 的 python3 空壳不执行本
     # 脚本时零输出；判据 = 退出码 0 且输出含 [GATE-PASS]，gate_pass 以 ready 为准。
     gate_pass = not blocking_issues
     print(json.dumps({

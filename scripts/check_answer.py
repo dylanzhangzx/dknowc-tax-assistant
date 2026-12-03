@@ -173,7 +173,7 @@ def main() -> int:
 
     findings = scan(answer_path.read_text(encoding="utf-8"))
     if not findings:
-        # 跨平台闸门标记（DW-0115）：判据 = 退出码 0 且输出含 [GATE-PASS]（零输出≠通过）。
+        # 跨平台闸门标记：判据 = 退出码 0 且输出含 [GATE-PASS]（零输出≠通过）。
         print("措辞检查通过：未发现无条件结论或未注明的事实假设")
         print("[GATE-PASS] check_answer: 措辞检查通过")
         return 0

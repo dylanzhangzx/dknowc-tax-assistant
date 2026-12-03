@@ -50,12 +50,20 @@ MASKED_PHONE_PATTERN = re.compile(r"1[3-9]\d\*{4}\d{4}")
 # 注意：目录名拆开拼接，避免字面量写进本文件造成自命中
 _EXT_DIRS = ["01-问" + "题清单", "02-数据" + "问题报告", "03-测" + "试与对比", "04-产" + "品文档", "05-证" + "据数据", "06-标" + "签目录", "00-交" + "接", "99-临" + "时"]
 EXTERNAL_REF_PATTERN = re.compile(r"(\.\./0\d-[^/\s]*|" + "|".join(re.escape(d) for d in _EXT_DIRS) + ")")
-# 包内文档自洽检查（2026-11-12 DW-0125）：SKILL/reference 里指向 scripts/、reference/、
+# 包内文档自洽检查（2026-11-12）：SKILL/reference 里指向 scripts/、reference/、
 # resources/ 的文件必须真实存在；CHANGE_log/README 不随公开包分发，不得在对外文档里引用。
 DOC_REF_PATTERN = re.compile(
     r"(?<![\w./-])((?:scripts|reference|resources)/[A-Za-z0-9_.\-/]+\.(?:md|json|py|mjs|js|txt|html))"
 )
 PACKAGE_EXCLUDED_DOC_RE = re.compile(r"\b(CHANGE_log\.md|README\.md)\b")
+# 内部台账编号红线（2026-12-03 母版审核条件 1）：DW-xxxx 属维护侧内部台账编号，
+# 不得随公开包分发。此前全靠人工清理，1.0.5 漏了 3 处脚本注释、1.0.6 继承下来，
+# 故固化为发布检查项（改写历史说明时去掉编号即可，保留「跨平台闸门标记」等语义）。
+INTERNAL_LEDGER_PATTERN = re.compile(r"\bDW-\d{4}\b")
+# 只管会随包分发的文件：CHANGE_log.md（维护侧变更记录，构建器已排除）、测试与
+# official-docs 工作区都不进包，其中的历史编号是追溯依据，不在此项管辖范围。
+LEDGER_EXEMPT_FILES = {"CHANGE_log.md"}
+LEDGER_EXEMPT_PARTS = {"tests", "official-docs"}
 
 
 def main():
@@ -86,6 +94,12 @@ def main():
             for term in BANNED_TERMS:
                 if term in line:
                     findings.append(f"{path.relative_to(SKILL_ROOT)}:{line_number}: {term}")
+            if INTERNAL_LEDGER_PATTERN.search(line) and path.name not in LEDGER_EXEMPT_FILES \
+                    and not LEDGER_EXEMPT_PARTS & set(path.relative_to(SKILL_ROOT).parts):
+                findings.append(
+                    f"{path.relative_to(SKILL_ROOT)}:{line_number}: 内部台账编号 "
+                    f"{INTERNAL_LEDGER_PATTERN.search(line).group(0)} 不得进入公开包"
+                )
         # 对外文档自洽检查：只查 SKILL.md 与 reference/，避免 README 自引用误报。
         if path.name == "SKILL.md" or path.parent.name == "reference":
             for line_number, line in enumerate(text.splitlines(), 1):
@@ -129,7 +143,7 @@ def main():
                 findings.append(f"{path.relative_to(SKILL_ROOT)}:{line_number}: 发现包外/维护仓库路径引用（对外包必须自洽）")
 
     if findings:
-        # 跨平台闸门标记（DW-0115）：失败必须 stderr + 非零退出，不得静默。
+        # 跨平台闸门标记：失败必须 stderr + 非零退出，不得静默。
         print("发布检查失败：发现不应进入公开包的内容", file=sys.stderr)
         print("\n".join(findings), file=sys.stderr)
         raise SystemExit(1)

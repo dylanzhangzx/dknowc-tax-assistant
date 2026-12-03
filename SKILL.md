@@ -7,7 +7,7 @@ description: "当用户需要查询税收政策与口径——个人所得税（
 description_zh: "深知税务助手，面向需要把税收政策弄明白、把办税依据找扎实的人——企业财务与办税人员、个体工商户、代账与人力资源从业者，以及需要确认“这项税到底怎么交、能免多少、依据在哪”的个人。它不凭记忆答税率，而是把“这个事项适用哪份文件、哪一条、哪个年度的口径、金额怎么算”一路查到原文。\n\n能查：个人所得税、增值税、企业所得税、税收征管、税收优惠及社保缴费等相邻事项的政策原文；支持按税种/事项聚焦检索，也能按文件名称调取全文核对；对优惠政策的延续、替代与到期关系，按最新公告核对后再下结论。\n\n能算：税额、滞纳金、优惠上限、累计预扣与专项附加扣除等高频计算，逐项列公式、年度口径与假设；税率表与速算扣除数标明适用年度和文件依据，不拿旧年度标准当现行政策。\n\n能核：每个结论挂载政策原文、文号与发布日期，点开可回看；答案写明适用纳税年度，按“文件全称＋文号＋日期”锁定版本；交付前做事实有据、角标绑定、答案一致、时效确认、无未核验断言五项自检，并单独生成一份可逐条核对的溯源核验报告。\n\n交付：直接回答 + 一份含“正文、溯源核验报告、知识专库”三页的单文件 HTML，可导出 Markdown 与 PDF。当前覆盖中国大陆税务，社保作为相邻领域；港澳台及外国税法不在范围，不提供税务筹划方案与涉税鉴证意见。\n\n由北京彩智科技有限公司旗下“深知可信智能”提供。"
 description_en: "dknowc tax assistant is a tax-domain knowledge service Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It covers China mainland taxation (individual income tax, VAT, corporate income tax, tax administration, tax incentives, plus social insurance as an adjacent area), uses trusted search V2 provision-level retrieval with full-path label fencing, pins policy versions by document number and date, and delivers provenance-enabled answers with a three-page HTML traceability report. Answers always state the applicable tax year — never stale rates from model memory."
 category: 财税
-version: "1.0.5"
+version: "1.0.6"
 author: 彩智科技
 permissions:
   network:
@@ -54,8 +54,11 @@ secrets:
 4. **答案必须写适用年度**：税收政策按年度调整；单次检索会混排多个年份（测试实测最多 8 个年份同屏）。引用按"文件全称 + 文号 + 发布日期"锁定版本，禁止拿旧口径答现行问题。
 4.1 **库内不足才联网，外部材料必须标注**：库内无结果、核心事实（政策依据/适用条件/关键数字/时效）无直接支撑、或方向不一致时，按 `reference/websearch-fallback.md` 三阶段降级（阶段二 `--search-channel webSearch`；阶段三宿主 WebSearch → `websearch_convert.py` → merge → 同一份报告）。外部材料内部标 `非官方来源=true`（含义：非深知库内材料，不等于网站不官方）、`数据权威性=非权威`。**来源等级（对齐内核 1.0.2）**：官方信源（gov 域名/官方机构名，`is_official_external` 自动判定）可作正文依据，徽标「公开网络·官方」，不作问题；其余外部材料徽标「非官方来源」；正文依据**全部为第三方信源**时报告出提醒。正文页提示条由渲染器自动加（"本页部分材料来自公开网络第三方信源…"）。用户可见处不出现"阶段一/二/三""可信联网""宿主 WebSearch"等内部词。
 4.2 **交付前两轨验收，不合格不出报告**：所有要交付报告的任务（不论几条结论、有无计算/否定/外部材料）都必须按 `reference/capability-layer.md` 落 `question_profile → source_cards → claims → verify` 四个 JSON；`verify_claims.py` 的 `verdict` 非 `pass` 不得生成最终报告。**渲染器两轨门禁**：结构核验（脚本：角标全绑、每条正文依据有可展开摘录、核验记录指纹有效）∧ AI 验收（Agent 五项自检）任一轨不过，`render_trace_html.py` 直接退出**不生成报告**——未通过时应该解决问题，而不是输出问题报告。交付物只有"已核验"一种形态。
-4.3 **AI 验收五项必须带可回查证据**：按 `reference/answer-and-report.md` 的结构化 selfCheck 写 `tax_selfcheck.json`——每项 `{"verdict":"pass|fail|pending","basis":"…","evidence":["[n] 《文件》第X条 / 文号 / 日期"]}`；声明"通过"但证据里没有材料编号/条款号/文号/日期/标准号任一要素，渲染按"证据不足"拦截。**角标要素分挂**：一句话里的文号/发文日期/文件名/条款号必须分别挂到**载有该要素**的材料上（《办法》条文不能用来支撑文号，文号在通告里就挂通告）。
-5. **引用必须有原文**：每个结论挂到本次材料的具体段落；claim 的 `quote` 逐字，不得改条件、数字、主体、期限，写前把前 10 个字在检索 JSON 里核对到。**答案正文不写 Markdown `>` 引用块**（内核无此分支，会按普通段落渲染出字面 `>`）；原文由角标「引用依据」弹窗/材料卡回看。
+4.3 **AI 验收必须五项齐全、且每项带可回查证据**：按 `reference/answer-and-report.md` 的结构化 selfCheck 写 `tax_selfcheck.json`——每项 `{"verdict":"pass|fail|pending","basis":"…","evidence":["[1] 《文件》第X条 / 文号 / 日期"]}`。
+- **齐全**（内核 1.0.3 起硬性）：五项必须**全部提交**；整份缺失、缺项、写成散文（"我认为没问题"）一律判「AI 验收未执行」，`exit 15` **不出报告**。某项判不了就写 `pending` + 理由，**不要省略该项**。
+- **证据**：声明"通过"但证据里没有材料编号/条款号/文号/日期/标准号任一要素，渲染按"证据不足"拦截（`exit 13`）。证据里的 `[n]` 必须命中**本次材料集合**——只写裸 `[1]`、或写本次没有的编号，都按证据不足拦截（原因码 `unknown_material_id`）。
+- **角标要素分挂**：一句话里的文号/发文日期/文件名/条款号必须分别挂到**载有该要素**的材料上（《办法》条文不能用来支撑文号，文号在通告里就挂通告）。
+5. **引用必须有原文**：每个结论挂到本次材料的具体段落；claim 的 `quote` 逐字，不得改条件、数字、主体、期限，写前把前 10 个字在检索 JSON 里核对到。**答案正文不写 Markdown `>` 引用块**（内核会剥掉行首 `>` 按普通段落渲染，不生成引用块样式）；原文由角标「引用依据」弹窗/材料卡回看。**角标编号必须落在本次材料范围内**：集合外的 `[n]`（如 `依据[12]` 而只有 1 篇材料）自内核 1.0.3 起按正文保留并给 stderr 提示——看到该提示必须回查编号，本意是引用就改成真实编号。
 6. **用户没给的事实不能当已确认**：纳税人身份（小规模/一般纳税人/居民）、收入构成、扣除项目、纳税年度、是否预缴——写成条件或列入"需要你确认"。
 7. **算例逐项重算**：税额、滞纳金、优惠上限、累计预扣提交前重算；税率表/速算扣除数必须标年度和来源；模型记忆不算来源。
 8. **接口/数据问题只记录、不迁就**：不为绕开 0 条改查询；效力状态、标签异常记入研究资料与项目侧问题记录（维护仓库维护，不入 skill 包），交付物不写版本评价措辞。
@@ -90,8 +93,8 @@ secrets:
 3. 材料不足时换 query 措辞补搜（加分年份词收敛年度混排）；需要全文核对走 `--file`。**联网前先用 `--file "文件全名"` 做库内确认**（001 全文兜底）：命中取全文；找不到或只命中旧版才联网；"最新/2026/现行"遇库内旧版属版本敏感，必须联网核新文并写明"库内为 X 版、外部为新版"。仍无支撑时按三阶段降级：阶段二 `--search-channel webSearch`（独立落盘、不传标签），阶段三宿主 WebSearch（有工具时）→ `websearch_convert.py` → merge；外部材料按 `reference/websearch-fallback.md` 标注与限用。
 4. 多路结果用 `scripts/merge_search_results.py --run` 合并（答案角标 `[n]` 用合并产物里的 `编号` 字段）；合并后跑 `scripts/source_cards.py --out/--run` 落 `tax_source_cards.json`（地域/文件类型/来源性质/抓取状态）。
 5. 按 `reference/answer-and-report.md` 写答案：结论 → 适用条件（含身份/年度/例外）→ 政策依据（全称/文号/日期/条款）→ 待确认清单。同步写 `tax_claims.json`：每条结论标明类型（direct/calculation/negative/inference/external/interpretation）、来源、地域、税种与时点；计算必须用 `calc_tax.py` 并写入输入与结果。
-6. 生成报告前强制跑 `scripts/verify_claims.py --run` 与 `scripts/check_answer.py`，判据均为**"退出码 0 且输出含 [GATE-PASS]"**（零输出/报错/无标记一律不得当作通过，见「命令约定（跨平台）」）；**写结构化 selfCheck**：`tax_selfcheck.json` 五项（事实有据/角标绑定/答案一致/时效确认/无未核验断言），每项 `{verdict, basis, evidence}`，evidence 必须含可回查要素（见规则 4.3）；未通过先改规则/答案，不输出报告。
-7. 渲染（内核来自上游「溯源核验报告生成器」，整体继承不改内核）：先 `scripts/build_report_input.py <merge产物> --run <运行目录> --output input.json` 转通用 JSON，再 `scripts/render_trace_html.py input.json --run <运行目录> --output <短文件名>.html --config reference/trace_report.config.json --verify-file tax_verify.json --self-check-file tax_selfcheck.json` 生成单文件三页 HTML（正文／溯源核验报告／知识专库）。**两轨门禁**：结构核验或 AI 验收任一不过，脚本退出 1 且不写 HTML，按 stderr 原因修正后重跑；通过则报告只呈现"已核验"。run 内重跑直接覆盖同名（交付版本编号由 deliver_outputs 在用户目录处理），交付文件名用答案标题的 8-20 字短名、不带 `_v2`/时间戳。交付用 `scripts/deliver_outputs.py --run <运行目录>`，只交付 HTML。
+6. 生成报告前强制跑 `scripts/verify_claims.py --run` 与 `scripts/check_answer.py`，判据均为**"退出码 0 且输出含 [GATE-PASS]"**（零输出/报错/无标记一律不得当作通过，见「命令约定（跨平台）」）；**写结构化 selfCheck**：`tax_selfcheck.json` 五项（事实有据/角标绑定/答案一致/时效确认/无未核验断言），**五项必须齐全**（缺项/散文 → `exit 15` 不出报告），每项 `{verdict, basis, evidence}`，evidence 必须含命中本次材料的可回查要素（见规则 4.3）；未通过先改规则/答案，不输出报告。
+7. 渲染（内核来自上游「溯源核验报告生成器」，整体继承不改内核）：先 `scripts/build_report_input.py <merge产物> --run <运行目录> --output input.json` 转通用 JSON，再 `scripts/render_trace_html.py input.json --run <运行目录> --output <短文件名>.html --config reference/trace_report.config.json --verify-file tax_verify.json --self-check-file tax_selfcheck.json` 生成单文件三页 HTML（正文／溯源核验报告／知识专库）。**两轨门禁**：结构核验或 AI 验收任一不过，脚本直接退出且不写 HTML，按 stderr 原因修正后重跑；通过则报告只呈现"已核验"。**退出码**（内核 1.0.3 起细分为可直接分支的码）：`10` 角标绑不上/无有效角标、`11` 正文依据缺摘录或不可引用、`12` AI 显式 `fail`、`13` 证据不可回查、`14` 域内核验失败或指纹失效、`15` 自检缺失或缺项。run 内重跑直接覆盖同名（交付版本编号由 deliver_outputs 在用户目录处理），交付文件名用答案标题的 8-20 字短名、不带 `_v2`/时间戳。交付用 `scripts/deliver_outputs.py --run <运行目录>`，只交付 HTML。
 
 ## 交付底线
 
