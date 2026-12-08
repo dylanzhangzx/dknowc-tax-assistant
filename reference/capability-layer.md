@@ -197,9 +197,11 @@ python3 {baseDir}/scripts/verify_claims.py \
 
 **域内核验记录（`--verify-file`）**：`verify_claims.py` 落盘 `{verdict, issues, record:{answer_digest, evidence_digest, verdict}}`——`record` 由 `trust_digest.py` 计算（答案角标规范化摘要 + 证据 (编号,源网址) 集合摘要，证据侧复刻渲染器 renumber 后的编号），渲染时与当前答案/材料复算比对，不一致即“核验记录与当前答案/证据不一致”拦截；改了答案、补查换了材料必须重跑 `verify_claims.py` 再渲染，不允许拿旧记录出“已核验”。
 
+**脚本不可用时不伪造、不硬过**：`verify_claims.py` / `check_answer.py` 缺失、解释器不可用、零输出、报错退出或输出无 `[GATE-PASS]`，一律按「核验不可用」处理——不得手写 `tax_verify.json`、不得把 selfCheck 改成 `pass`、不得沿用旧绿标，也不得因此输出「已核验」报告；转 `reference/degraded-delivery.md` 降级交付（只给未核验要点摘录并逐条标注）。
+
 ## 7. 和 `check_answer.py` 的分工
 
 - `verify_claims.py`：结论图校验，核心闸门。
 - `check_answer.py`：措辞检查（绝对化、未注明假设、台账数量等），辅助闸门。
 
-两个都过，才生成报告。画像/材料/结论/校验四个 JSON 与答案原文一并落盘，便于复核与问题复盘。
+两个都过，才生成报告；任一个不可用（脚本缺失、解释器不可用、零输出、报错、无 `[GATE-PASS]`）→ 按 `reference/degraded-delivery.md` 降级，不生成「已核验」报告。画像/材料/结论/校验四个 JSON 与答案原文一并落盘，便于复核与问题复盘。

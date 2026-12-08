@@ -55,6 +55,11 @@
 | 研究资料统计显示 0 项 | 内核 1.0.2 解析器只统计「事实/口径」关键词分节下的**表格行**（三级标题会重置分节，列表不计数） | 按 `## 核心事实总表` / `## 数据口径` 二级标题 + 扁平表格重写；表格直接放二级标题下，不用列表、不套三级小标题 |
 | `initialize.py` 返回 `api_key_invalid` / `ready=false` | Key 格式合法但已失效（401/403） | 按开通引导重新获取 Key；不要用 `--no-verify-key` 绕过 |
 | `initialize.py` 提示「已降级放行」 | 校验请求网络超时/5xx | 可继续，首次检索可能失败；联网后重跑 initialize |
+| `initialize.py` 连续 `ready=false`、用户拒绝开通或开通失败 | 凭证不可用 | 先按 S1 引导；仍不可用则按 `reference/onboarding_scripts.md` S1b 效力边界 + `reference/degraded-delivery.md` 降级，不先答税务结论 |
+| `verify_claims.py` 无法执行（脚本缺失／解释器不可用／零输出／报错） | 核验组件不可用，**不是**「校验失败」 | 不伪造 `tax_verify.json`、不改 selfCheck 凑门禁、不沿用旧绿标；按 `reference/degraded-delivery.md` 降级交付并明确告知本次无法交付已核验报告 |
+| `check_answer.py` 无法执行（同上） | 措辞闸门不可用 | 同上降级并标注；不得因措辞检查缺席就当已核验 |
+| 交付后只说了「报告已生成」、没给路径 | 未按交付清单执行 | 逐文件列 delivered 绝对路径（一个文件一行）；未列路径视为未交付 |
+| 用户要文件但核验不可用 | 不能出「已核验」三页报告 | 默认无文件交付；明确要文件只给带横幅的说明性 HTML（不得称已核验报告），不交 .md／.txt |
 
 ## 工具侧
 

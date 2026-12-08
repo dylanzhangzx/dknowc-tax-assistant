@@ -1,5 +1,46 @@
 # CHANGE_log · dknowc-tax-assistant
 
+## v1.0.8（2026-12-08，内核 1.0.4 → 1.0.5；修复报告页眉泄漏域名与内部枚举）
+
+**为什么出这一版**：1.0.4 内核存在大 bug——**每份溯源报告页眉都印「官方信源白名单：mpfa.org.hk｜白名单模式：replace」**（`mpfa.org.hk` 是香港某法定机构域名、`replace` 是内部枚举，硬编码在内核默认值里），所有产品所有报告都带这一行。张子玄定性大 bug，**1.0.4 弃用**；内核线出 1.0.5，本线随即换内核重出 1.0.8（1.0.7 全部转「测试/留档」，不发布）。
+
+- **内核 1.0.4 → 1.0.5**：从 1.0.5 发布包（SHA-256 `0b4236a0…08785`，18 文件）取 5 个内核脚本整体替换，逐个 `cmp` **5/5 逐字节一致**、不手改：`render_trace_html.py`（208,050 B，修默认白名单、删页眉策略行、`--contract` 增 `official_host_allow_effective` / `official_org_allow_effective`）、`chart_embed.py`、`run_paths.py`、`build_report_input.py`、`trust_digest.py`（后两个与 1.0.4 相同，仍随版同步）。19 个产品侧脚本未动。
+- **修复「报告页眉泄漏产品域名与内部枚举」**：1.0.5 删除核验单「生效策略 ｜ 官方信源白名单… ｜ 白名单模式：replace ｜ 引用严格模式」整行，`replace`/`merge` 等内部枚举不再出现在用户可见文本；`verification["policy"]` 数据仍保留，仅供 `--contract` 与排障。
+- **`official_host_allow` 清空**：本产品配置原为 `["mpfa.org.hk"]`（1.0.5 之前继承自上游示例），现改为 **`[]`**——税务只涉中国大陆税，`*.gov.cn` 由内核自动识别为官方，不需要港澳法定机构域名；内地非 gov 但确属官方的域名如需补充，按 `reference/official-sources-参考清单.md` 自选后写入并显式注明，不预置。11 个渠道副本的同一配置随构建同步为 `[]`。
+- **官方信源参考清单（1.0.5 新增，随内核包提供、非生效配置）**：内核 1.0.5 在**内核包**内新增 `reference/official-sources-参考清单.md`（三层判定说明 + 参考值模板 + 验证方法，条目默认「待实测」）与 `reference/official_host_allow.example.json`（模板，`_readme` 明确"不生效"）；内核 1.0.5 起**不预置任何域名/机构名**。**本产品未把这两份文件纳入包体**：税务来源以 `*.gov.cn` 为主，内核自动识别即可，不需要港澳/非 gov 参考值；包内若带港澳参考值反而与"清除香港默认值"的修复意图相抵。需要配置时按内核包同路径取用。
+- **行为影响（有意修正，非回归）**：未配白名单的产品，外部来源中「非 gov 的香港/法定机构域名」与「以会/处结尾的机构名」不再判官方，改为「非官方来源」；`*.gov` / `*.gov.cn` / `*.gov.hk` / `*.gov.mo` 自动判定不变；通用机关后缀（政府/委员会/局/厅/署/法院/检察院/央行）保留。本产品因配置清空 + 税务来源以 gov.cn 为主，实测无「官方→非官方」误伤。
+- **测试基线调整**：`tests/test_two_track.py` 中 2 项「香港法定机构」断言（依赖 1.0.4 之前的内核硬编码专名）按 1.0.5 契约改为税务口径——① 机构名后缀（「国家税务总局」）判官方；② 非 gov 且机构名非官方时判非官方。**未放宽断言、条数不变**；`unittest` 60 + 两轨 68 + 注册通行码 24 = **152 项全过**，另 6 组测试套全过。
+- **验证（2026-12-08）**：`check_release.py` → `[GATE-PASS]`；`--contract` → `kernel_version: 1.0.5`、`official_host_allow_effective: []`、`official_host_allow_mode: replace`（无配置项时该行不再显示）；真实渲染一次后 grep **`mpfa` 0 命中、「生效策略」0 命中**；无 `__pycache__`。
+- **已知问题（1.0.5 未修，下版修）**：
+  - **R-1 证据编号与材料编号错位**：自检 `tax_selfcheck.json` 用渲染输入（`input.json`）的材料编号，但渲染器把「正文采用」的材料**重排到 1–N**，导致核验单里的 `[n]` 与报告材料卡编号错位（实测：自检写「第三十二条挂[2]」，报告里 [2] 点开是实施细则）。内核当前只校验"编号在材料集合内"、不校验内容对应。**1.0.5 未修，计划下一版内核修**（或产品侧规则要求自检按报告最终编号书写）。
+  - 报告材料区不显示「采用/未采用」以外的编号映射；`official_org_allow` 新键本产品未使用（税务来源以 gov.cn 为主，暂不需要）。
+- **版本与渠道**：1.0.7 已存在但不发布（1.0.4 内核弃用），按「已发布版本号不复用」升 **1.0.8**；本轮**只出 SkillHub 母版包**，`public/` 11 个渠道副本已同步到 1.0.8（配置与文档），渠道包等母版过审后按两批制重建。
+- **回滚**：1.0.4 内核备份在 `_kernel_backup-1.0.4-20261208/`（5 脚本 + 全脚本 SHA256 + SKILL/CHANGE_log/README/config + 说明）；1.0.3 备份在 `_kernel_backup-1.0.3-20261208/`。
+
+## v1.0.7（2026-12-08，内核 1.0.3 → 1.0.4 ＋ 并入 12-05 降级交付规则）
+
+背景：两件事一次收口。
+1. 上游「溯源核验报告生成器」1.0.4 于 2026-12-07 定版（SkillHub 母版已复审通过 **0 阻断 0 条件、观察 6 记录级**并封板；包 SHA-256 `ea7a3c63…aaa7`，随包新增 `COMPAT.md`）。该版声明**默认行为零变化**，只做三组：PPT 两个缺陷、机器可读契约出口、安装根/资源根解析。
+2. **清历史隐患**：2026-12-05 曾只改母版、未升版未打包（6 个文件、约 +40 行规则），导致「1.0.6」存在**两份不同内容**（已发 1.0.6 包 vs 12-05 之后的母版）。本版把 12-05 内容正式打进 1.0.7，母版与包重新一致，**同名两内容状态由 1.0.7 收口**。
+
+- **内核 5 脚本整体替换**（从 1.0.4 发布包取，逐字节 `cmp` 5/5 一致，不手改）：`render_trace_html.py`（206,910 B，`--contract` 新增）、`chart_embed.py`（16,516 B，资源根就近查找）、`run_paths.py`（4,493 B，安装根改为向上找最近的含 `SKILL.md` 目录）；`build_report_input.py`、`trust_digest.py` 与 1.0.3 逐字节相同（本版未变，仍随版同步）。
+- **1.0.4 带来的能力（默认不改变行为）**：
+  - `PPT-05`：`agent_track` 上报字典补 `require_complete`，`verification_exit_code()` 不再恒取默认 `True`；显式设 `false` 时 `overall.passed` 与退出码一致。
+  - `PPT-04`：`required_labels` 支持按阶段映射 `{"outline": [显示名…], "final": […]}`，`--stage` 参与判定；列表形式保留、阶段未匹配回落全量。**税务 `stage.enable=false`，未启用该形态。**
+  - `G1 --contract`：只读输出内核版本、退出码表（含义/触发/是否出产物）、`--stage` 支持与是否参与判定、`required_labels` 形态、5 个内核脚本 SHA-256、config schema 版本。**码表冻结**：内核用 0–19，`20–39` 保留给产品侧自研脚本（本线 `check_answer.py` / `verify_claims.py` / `deliver_outputs.py` 均属产品侧）。
+  - `G6`：安装根与资源根分开解析——单 skill 布局解析结果不变；组合包/多 skill 宿主保护范围回到包根、不再静默丢图表。
+- **并入 2026-12-05「凭证不可用 / 核验缺席降级交付」规则（6 个文件）**：
+  - 新增 `reference/degraded-delivery.md`（70 行）：4 类触发判据、固定 6 步降级顺序、「不能给/可以给」效力边界、统一标注用语、允许的交付形态（默认无文件；用户要文件时出**单页 + 顶部横幅说明性 HTML**，禁止 `.md` 冒充）、交付路径清单硬规则。
+  - `SKILL.md`：渐进式加载表新增降级文档入口；新增**规则 4.4 核验缺席不得冒充已核验**；初始化 `ready=false` 补「用户拒绝开通或开通失败 → 按降级文档执行，不先答税务结论」；交付底线新增「核验缺席只出未核验形态」「逐文件列 delivered 绝对路径，未列视为未交付」。
+  - `reference/answer-and-report.md`：新增「核验缺席时的答案与标注」（五段结构降级写法 + 禁止项）+ 渲染交付清单要求。
+  - `reference/capability-layer.md`：§6/§7 补「脚本不可用时不伪造、不硬过」——禁手写 `tax_verify.json`、禁改 selfCheck 为 `pass`、禁沿用旧绿标、两闸门任一不可用即降级。
+  - `reference/onboarding_scripts.md`：新增 **S1b** 退路分支效力边界（可给：问题拆解/待核对清单/流程说明；不可给：税率、标准、免征额、额度、期限、优惠有效性、地方口径、税额与滞纳金）；S4 检索失败分支同受约束。
+  - `reference/troubleshooting.md`：能力层校验表新增 5 行（两个闸门不可执行、只说「报告已生成」不给路径、要文件但核验不可用、`initialize` 连续 `ready=false`）。
+  - **边界不变**：两轨门禁、退出码 10–15、「已核验」唯一形态照旧；降级只在门禁**无法执行**时启用，可修正的校验失败必须修完重跑（12-05 已定，本版未改判据）。
+- **验证（2026-12-08）**：`unittest` 60 项 + 两轨 68 项 + 注册通行码 24 项 = **152 项全过**（另 `test_capability_layer` / `test_gate_markers` 13 项 / `test_initialize_key` / `test_run_and_verification` / `test_source_agency` / `test_test_fixes_20261112` 全过）；`scripts/check_release.py` → `[GATE-PASS]`；`render_trace_html.py --contract` 输出内核 1.0.4、5 脚本 SHA 与包内一致；同输入真实渲染（1 材料 + 五项自检 + 图表）**退出码 0、报告三页正常、ECharts 图表章节在**，产物体积与 1.0.3 基线同量级（597,272 B 基线 → 见打包记录）；`scripts/` 下 19 个产品侧脚本逐字节未变；无 `__pycache__`/`.DS_Store`。
+- **版本与渠道**：1.0.6 已发布，按「已发布版本号不复用」升 **1.0.7**；本轮**只出 SkillHub 母版包**，`public/` 各渠道副本未同步、未送审、未发布（按两批制：母版过审后再对齐渠道）。
+- **回滚**：1.0.3 内核备份在 `_kernel_backup-1.0.3-20261208/`（5 脚本 + 全脚本 SHA256 + SKILL/CHANGE_log/README/config + 说明）。
+
 ## v1.0.6（2026-12-02，继承上游内核 1.0.3）
 
 背景：上游「溯源核验报告生成器」1.0.3 于 2026-12-02 定版（tag `dknowc-trace-report/v1.0.3`，包 SHA-256 `6755fabd…deff4e`，整改后重审通过 0 阻断）。1.0.3 吸收了税务在 `_上游1.0.3需求.md` 中提交的 TAX-01～TAX-06 诉求。v1.0.5 已发布，按「已发布版本号不复用」升 **v1.0.6**。
@@ -22,6 +63,16 @@
   - 防复发：`check_release.py` 新增 `DW-[0-9]{4}` 扫描（命名 `INTERNAL_LEDGER_PATTERN`），命中即发布检查失败；`CHANGE_log.md`、`tests/`、`official-docs/` 豁免（不随包分发，历史编号是追溯依据）。
   - 回归：`tests/test_gate_markers.py` 新增 `InternalLedgerTest` 2 项（规则在位 + 源码无编号），unittest 58 → 60 项。
   - 复核后 skillhub 包 SHA256 `fb5164a2`（前 8 位，408,563 B，38 文件；完整值见 package/ 下 SHA256SUMS 清单）；包内 DW- 命中 0。
+- **十二渠道同步（2026-12-03，复审通过后执行）**：
+  - WorkBuddy overlay（`channels/workbuddy_files/SKILL.md`）原本停留在 1.0.5，规则 4.3/5 与工作流 6-7 未同步内核 1.0.3 新契约；以母版 1.0.6 为基准重生成 overlay，保留 WB 独有内容（`baseline_no_key` 兜底交付、工作流第 0 步、加载表两行拆分、`initialize.py` 的 `BASELINE_INSTRUCTION`），并清掉其 `initialize.py` 里的内部台账编号。
+  - 12 渠道全量构建：skillhub / maas / modelscope / scnet / skills-sh / xiaohongshu / xiaping / clawhub 各 38 文件；workbuddy / baidu / ca-sme 各 39 文件（+渠道专属文件）；lenovo 出 dist 包。
+  - 校验：`SHA256SUMS-2026-12-03.txt` 12/12 OK；12/12 渠道码与 1.0.5 一致；12/12 `--compare-zip` 可复现；12/12 包内 `check_release` 通过；非 skillhub 包 `SkillHub`/`/Users/`/`DW-` 0 命中。
+  - 旧包清理（按「每渠道只留最新版」）：删除 v1.0.4 ×11、v1.0.5 ×11、失效的 `SHA256SUMS-2026-11-27.txt`、`public/_backup-20261127/` 及构建副产物备份目录。
+  - 十二渠道包批次审核：**通过，0 阻断 0 条件**（2026-12-03）；12 包 SHA 与台账逐项一致，60 次内核 cmp 全一致，12/12 包=源。
+  - 观察项 1 处置：`channels/lenovo.json` 的 `skill_config.updateNotes` 停在 v1.0.2（跨四个版本未更新，联想平台展示口径过时），已更新为 1.0.6 内容并重建 lenovo；该字段不随包分发，lenovo dist 包 SHA 未变，其余 11 包 SHA 未变。
+  - **发布（2026-12-03，Dylan 授权）**：skills.sh（commit `1ddf886`）/ modelscope（skill_file `b62bc2aa…`）/ scnet（commit `88565b0`）/ xiaping（upload `8b911014…`，trial）均已达 1.0.6 并线上校验通过。
+  - lenovo 未发布：`~/.lenovoskill/auth.json` 登录态已于 2026-12-02 15:21 过期，CLI 无免登录入口，需 Dylan 重新登录后推送；包已就位（`.skill-config.json` 1.0.6、updateNotes 已更新）。
+  - 待办：lenovo 待登录后推送；skillhub / workbuddy 归原会话发布。
 
 ## v1.0.5（2026-11-27，DW-0115 整改 + 升版对齐，未封版）
 

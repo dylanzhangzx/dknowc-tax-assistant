@@ -7,7 +7,7 @@ description: "当用户需要查询税收政策与口径——个人所得税（
 description_zh: "深知税务助手，面向需要把税收政策弄明白、把办税依据找扎实的人——企业财务与办税人员、个体工商户、代账与人力资源从业者，以及需要确认“这项税到底怎么交、能免多少、依据在哪”的个人。它不凭记忆答税率，而是把“这个事项适用哪份文件、哪一条、哪个年度的口径、金额怎么算”一路查到原文。\n\n能查：个人所得税、增值税、企业所得税、税收征管、税收优惠及社保缴费等相邻事项的政策原文；支持按税种/事项聚焦检索，也能按文件名称调取全文核对；对优惠政策的延续、替代与到期关系，按最新公告核对后再下结论。\n\n能算：税额、滞纳金、优惠上限、累计预扣与专项附加扣除等高频计算，逐项列公式、年度口径与假设；税率表与速算扣除数标明适用年度和文件依据，不拿旧年度标准当现行政策。\n\n能核：每个结论挂载政策原文、文号与发布日期，点开可回看；答案写明适用纳税年度，按“文件全称＋文号＋日期”锁定版本；交付前做事实有据、角标绑定、答案一致、时效确认、无未核验断言五项自检，并单独生成一份可逐条核对的溯源核验报告。\n\n交付：直接回答 + 一份含“正文、溯源核验报告、知识专库”三页的单文件 HTML，可导出 Markdown 与 PDF。当前覆盖中国大陆税务，社保作为相邻领域；港澳台及外国税法不在范围，不提供税务筹划方案与涉税鉴证意见。\n\n由北京彩智科技有限公司旗下“深知可信智能”提供。"
 description_en: "dknowc tax assistant is a tax-domain knowledge service Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It covers China mainland taxation (individual income tax, VAT, corporate income tax, tax administration, tax incentives, plus social insurance as an adjacent area), uses trusted search V2 provision-level retrieval with full-path label fencing, pins policy versions by document number and date, and delivers provenance-enabled answers with a three-page HTML traceability report. Answers always state the applicable tax year — never stale rates from model memory."
 category: 财税
-version: "1.0.6"
+version: "1.0.8"
 author: 彩智科技
 permissions:
   network:
@@ -45,6 +45,7 @@ secrets:
 | 建结论台账/做交付前校验 | `reference/capability-layer.md` | 问题画像 → 材料画像 → 结论图 → 通用校验；`verify_claims.py` 非 pass 不得出报告 |
 | 检索异常/0 条/波动 | `reference/troubleshooting.md` | 波动防御、跨族边界、数据异常暴露 |
 | 无 Key/开通引导 | `reference/onboarding_scripts.md` | 三段式话术，要素不得删改 |
+| 无 Key / 初始化失败 / 核验脚本不可用 | `reference/degraded-delivery.md` | 降级顺序、不能给什么、标注口径、交付路径清单 |
 
 ## 最高优先级规则（违反即返工）
 
@@ -58,6 +59,7 @@ secrets:
 - **齐全**（内核 1.0.3 起硬性）：五项必须**全部提交**；整份缺失、缺项、写成散文（"我认为没问题"）一律判「AI 验收未执行」，`exit 15` **不出报告**。某项判不了就写 `pending` + 理由，**不要省略该项**。
 - **证据**：声明"通过"但证据里没有材料编号/条款号/文号/日期/标准号任一要素，渲染按"证据不足"拦截（`exit 13`）。证据里的 `[n]` 必须命中**本次材料集合**——只写裸 `[1]`、或写本次没有的编号，都按证据不足拦截（原因码 `unknown_material_id`）。
 - **角标要素分挂**：一句话里的文号/发文日期/文件名/条款号必须分别挂到**载有该要素**的材料上（《办法》条文不能用来支撑文号，文号在通告里就挂通告）。
+4.4 **核验缺席不得冒充已核验**：`verify_claims.py` / `check_answer.py` 不可用（脚本缺失、解释器不可用、零输出、报错、无 `[GATE-PASS]`），或两轨门禁拦下且无法补齐时，按 `reference/degraded-delivery.md` 降级：只给要点摘录并逐条标「未核验，仅要点摘录／需人工复核」，不落税率、标准、期限、额度等需原文支撑的数字，不出「已核验」报告、不把 .md/.txt 当交付文件；交付时逐文件列出 delivered 绝对路径，**未列路径视为未交付**。
 5. **引用必须有原文**：每个结论挂到本次材料的具体段落；claim 的 `quote` 逐字，不得改条件、数字、主体、期限，写前把前 10 个字在检索 JSON 里核对到。**答案正文不写 Markdown `>` 引用块**（内核会剥掉行首 `>` 按普通段落渲染，不生成引用块样式）；原文由角标「引用依据」弹窗/材料卡回看。**角标编号必须落在本次材料范围内**：集合外的 `[n]`（如 `依据[12]` 而只有 1 篇材料）自内核 1.0.3 起按正文保留并给 stderr 提示——看到该提示必须回查编号，本意是引用就改成真实编号。
 6. **用户没给的事实不能当已确认**：纳税人身份（小规模/一般纳税人/居民）、收入构成、扣除项目、纳税年度、是否预缴——写成条件或列入"需要你确认"。
 7. **算例逐项重算**：税额、滞纳金、优惠上限、累计预扣提交前重算；税率表/速算扣除数必须标年度和来源；模型记忆不算来源。
@@ -67,7 +69,7 @@ secrets:
 
 ## 初始化
 
-任务开始先跑：`python3 scripts/initialize.py`（Windows 见「命令约定（跨平台）」；判据 = 退出码 0 且输出含 [GATE-PASS]）。`ready=false` 时按 `reference/onboarding_scripts.md` 的 S1 话术引导，不得先答税务结论。
+任务开始先跑：`python3 scripts/initialize.py`（Windows 见「命令约定（跨平台）」；判据 = 退出码 0 且输出含 [GATE-PASS]）。`ready=false` 时按 `reference/onboarding_scripts.md` 的 S1 话术引导，不得先答税务结论；用户拒绝开通或开通失败时，按 `reference/degraded-delivery.md` 降级交付（只给未核验要点摘录，不落具体数字）。
 
 ## 运行目录（硬规则）
 
@@ -100,6 +102,8 @@ secrets:
 
 - 两份交付：直接答案 + 一份单文件 HTML。用户明确说不要文件时才跳过。
 - **文件交付只允许 HTML**：`deliver_outputs.py` 只收 `.html/.htm`；答案原文、校验 JSON 保留在运行目录备查，不作为交付文件，也不复制成 `.md` 混进 `present_files`。
+- **核验缺席时只出「未核验」形态**：凭证不可用、核验脚本不可用或门禁无法补齐时，按 `reference/degraded-delivery.md` 只交付要点摘录（或带横幅的说明性 HTML）并逐条标注「未核验，仅要点摘录／需人工复核」；**不得把未核验结论当已核实**，也不得只口头说「报告已生成」。
+- **交付必须逐文件列 delivered 绝对路径**：一个文件一行；**未列路径视为未交付**。
 - 正文页不出现内部字段名（label_zero、validityStatus 等）与版本评价措辞；异常用用户语言（如"本次带标签未召回到结果，以下为无标签检索结果"）。
 - 每个数字可溯源；找不到依据就写"未检索到直接依据，待核验"，不用模型知识补。
 
