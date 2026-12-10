@@ -1,5 +1,21 @@
 # CHANGE_log · dknowc-tax-assistant
 
+## 未发版 · 源树领先 1.0.8（initialize 契约统一，2026-12-10）
+
+> 本节记录**已进开发母版、尚未打包/未送审**的改动。**1.0.8 包与已发布内容不变**（母版包 SHA-256 `a99621c9…f501ee3f`，不覆盖、不重打）；下次出包版本升 **1.0.9**，重走母版批 + 渠道批。
+
+- **`scripts/initialize.py` 按 2026-12-10 统一契约（A 方案：只统一契约，不降级功能）调整**：
+  - **`[GATE-PASS]` 改为「成功即打」**：只要脚本正常执行完（exit 0）就打标记，与 `ready`/`search_ready` 真假无关；**标记仍只走 stderr**、stdout 保持纯 JSON（沿用 2026-11-27 复审已闭环口径，不回退到 stdout）。**标记文案同步改为 `[GATE-PASS] initialize: 执行完成`**（原「环境就绪」与「成功即打 ≠ 就绪」矛盾）。
+  - **未知参数必须报错**：改 argparse 白名单（本产品唯一能力参数 `--no-verify-key`），未登记参数/位置参数/缩写参数（如 `--no-verify`）→ stderr 输出 `错误：未知参数 <x>` + **exit 2**，不输出 JSON、不打标记；`--help` 保留（exit 0，显示用法）。
+  - **注册就绪键定名** `registration_ready`（原 `register_ready` 删除，`register_script_available` 保留作细节键）。
+  - **必选键补齐并拆分语义**：新增 `search_blocking_issues`；`ready` 只表示基础链路就绪（缺 Key 不再置 false），`search_ready` = 有可用 Key 且未被 401/403 判死；`guide_message` 非 null ⇔ `search_ready=false`；`gate_pass` 语义改为「脚本已成功执行」（恒 true）；`api_key_source` 输出值按契约枚举 `environment`/`key_file`（内部 `api_key.py` 未改，只在输出层映射）。
+- **报告内核 1.0.5 → 1.0.6（2026-12-10 继承）**：5 个内核脚本从上游 1.0.6 源树（`溯源核验报告生成skill/scripts/`）整体拷贝，逐字节一致 **5/5**（仅 `render_trace_html.py` 变化：208,050 B → 211,912 B / `98238b65…2de0ce5`；rev2 已清注释内台账编号）；`--contract` → `kernel_version 1.0.6`、`compat.since 1.0.5`（本版无默认值/码义变化，`since` 不前进属正常）；黄金样例（7 篇材料、1 项待复核）双版本渲染：1.0.5 85,117 B → 1.0.6 87,429 B（+2.7%），差异仅 ①CSS `.mlv*` 块 657 B ②等级徽标 20 个（S×12 / I×6 / P×2）③徽标文案 `已核验（1 项待复核）`，归一化后两份 HTML **逐字节一致**（无第 5 类差异）。本版功能：DW-0254 段落级匹配等级渲染、DW-0134 徽标补 pending；判定/退出码/配置不变。
+  - **rev2 更正（2026-12-10，内核侧）**：1.0.6 首版 `render_trace_html.py` 注释含 4 处内部台账编号（`DW-0254`×3、`DW-0134`×1），触发本线发布检查红线；内核侧已改写为无编号表述并重发（`98238b65…2de0ce5` / 211,912 B，旧 `0bf6ffad…` / 211,831 B 作废）。复拷后 `check_release` `[GATE-PASS]`、台账扫描测试转绿；同一黄金样例重渲，rev1 与 rev2 输出**只差生成时间戳与 CSS 注释文本（即 DW 编号清理处）**，其余逐字节一致；rev1 渲染产物里 `DW-0254` 命中 1 处（藏在 CSS 注释内、会随 HTML 分发），rev2 为 **0**。
+- **文档同步**：`SKILL.md`（初始化判据改为 `search_ready=false`；补「标记只证明脚本执行成功，就绪以 `ready`／`search_ready` 为准」）；`reference/degraded-delivery.md`、`reference/onboarding_scripts.md`、`reference/troubleshooting.md` 的 `ready=false` 触发条件统一改 `search_ready=false`（不改则缺 Key 触发降级/引导的条件永远不成立，用户可见行为会退化）。
+- **测试**：新增 `tests/test_initialize_contract.py`（11 项：13 必选键与类型、无 Key/有 Key/Key 文件三场景、`--help`、未知参数/位置参数/缩写 exit 2、`ready=false` 仍打标记、401/403 只挡检索、`registration_ready` 命名）；`tests/test_gate_markers.py`、`tests/test_initialize_key.py` 同步断言。
+- **验证（2026-12-10）**：`unittest` **71 项全过**（原 60 + 新增 11）、两轨 68、注册通行码 24；`check_release.py` `[GATE-PASS]`；`--contract` 内核 1.0.5 不变；改动只在开发母版，`public/` 与 `package/` 未动、无 `__pycache__`。
+
+
 ## v1.0.8（2026-12-08，内核 1.0.4 → 1.0.5；修复报告页眉泄漏域名与内部枚举）
 
 **为什么出这一版**：1.0.4 内核存在大 bug——**每份溯源报告页眉都印「官方信源白名单：mpfa.org.hk｜白名单模式：replace」**（`mpfa.org.hk` 是香港某法定机构域名、`replace` 是内部枚举，硬编码在内核默认值里），所有产品所有报告都带这一行。张子玄定性大 bug，**1.0.4 弃用**；内核线出 1.0.5，本线随即换内核重出 1.0.8（1.0.7 全部转「测试/留档」，不发布）。

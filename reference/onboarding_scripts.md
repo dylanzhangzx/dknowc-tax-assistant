@@ -50,7 +50,7 @@ node scripts/register_key.mjs persist
 - 验证码只能由用户提供，agent 不猜测、不重试超过 2 次；
 - register 成功时 Key 自动写入 `~/.config/dknowc/api_key`（0600、原子替换），stdout 只出掩码——**任何情况下不从输出里找明文 Key**；
 - 写入失败（persistFailed=true、pendingKeySaved=true）时按输出 user_message 引导：修复配置目录（常见：目录被占用/权限不足）→ 用户说"重试写入" → 跑 `persist`（recoveredFromPending=true 即恢复成功）；pendingKeySaved=false（连保管文件都写不下）才走网页方式；全程不把明文 Key 打进对话；
-- 成功后重跑 `initialize.py` 确认 `ready=true`，再回到原问题。
+- 成功后重跑 `initialize.py` 确认 `search_ready=true`，再回到原问题。
 
 ## S4 · 检索失败/接口异常（不承诺、不伪装）
 

@@ -6,7 +6,7 @@
 
 | 场景 | 判据 | 典型输出 |
 |---|---|---|
-| 凭证不可用 | `initialize.py` 重跑后仍 `ready=false`（Key 缺失、已失效 401/403、校验超时后仍失败） | `api_key_missing` / `api_key_invalid` / `guide_message` |
+| 凭证不可用 | `initialize.py` 重跑后仍 `search_ready=false`（Key 缺失、已失效 401/403、校验超时后仍失败；`ready` 只表示基础链路） | `api_key_missing` / `api_key_invalid` / `guide_message` |
 | 注册通道停点 | 注册通行码或领题流程返回限频、号码被拒、供应商失败、结果未确认，或用户拒绝开通 | `SMS_RATE_LIMIT` / `SMS_REQUEST_REJECTED` / `SMS_PROVIDER_FAILED` / `RESULT_UNKNOWN` |
 | 核验脚本不可用 | `verify_claims.py` / `check_answer.py` 无法执行：脚本缺失、解释器不可用、零输出、报错退出、输出无 `[GATE-PASS]` | stderr 报错 / 零输出 |
 | 核验未通过且无法补齐 | 两轨门禁拦下（退出码 10–15），且原因是凭证/材料不可得，补齐后仍不过 | 渲染 stderr 原因 |
@@ -17,7 +17,7 @@
 
 1. 确认凭证读取路径：环境变量 `DKNOWC_API_KEY` → 本机专用配置文件 `~/.config/dknowc/api_key`（或 `DKNOWC_CONFIG_DIR` 指定目录）。只读不改 shell 配置。
 2. 重跑初始化：`python3 scripts/initialize.py`。Windows 下 `python3` 是商店占位符（零输出零报错），改用 `python`/`py` 重跑一次。
-3. 按开通引导：`ready=false` 且用户尚未开通时，转述 `reference/onboarding_scripts.md` 的 S1 三段式话术（要素不删改），**不得先给税务结论**。
+3. 按开通引导：`search_ready=false` 且用户尚未开通时，转述 `reference/onboarding_scripts.md` 的 S1 三段式话术（要素不删改），**不得先给税务结论**。
 4. 用户拒绝开通或开通失败：明确告知降级（见第 4 节标注），给出下一步选项（稍后重试 / 换时间开通），不反复催办、不静默降级。
 5. 核验脚本不可用：先在运行目录确认脚本与解释器可用性，属环境问题如实告知用户「本机核验组件不可用」；不得手写 `tax_verify.json`、不得把 selfCheck 各项直接改成 `pass` 凑门禁。
 6. 进入降级后：按第 3–6 节执行，产物仍只写会话工作区运行目录。

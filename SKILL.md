@@ -7,7 +7,7 @@ description: "当用户需要查询税收政策与口径——个人所得税（
 description_zh: "深知税务助手，面向需要把税收政策弄明白、把办税依据找扎实的人——企业财务与办税人员、个体工商户、代账与人力资源从业者，以及需要确认“这项税到底怎么交、能免多少、依据在哪”的个人。它不凭记忆答税率，而是把“这个事项适用哪份文件、哪一条、哪个年度的口径、金额怎么算”一路查到原文。\n\n能查：个人所得税、增值税、企业所得税、税收征管、税收优惠及社保缴费等相邻事项的政策原文；支持按税种/事项聚焦检索，也能按文件名称调取全文核对；对优惠政策的延续、替代与到期关系，按最新公告核对后再下结论。\n\n能算：税额、滞纳金、优惠上限、累计预扣与专项附加扣除等高频计算，逐项列公式、年度口径与假设；税率表与速算扣除数标明适用年度和文件依据，不拿旧年度标准当现行政策。\n\n能核：每个结论挂载政策原文、文号与发布日期，点开可回看；答案写明适用纳税年度，按“文件全称＋文号＋日期”锁定版本；交付前做事实有据、角标绑定、答案一致、时效确认、无未核验断言五项自检，并单独生成一份可逐条核对的溯源核验报告。\n\n交付：直接回答 + 一份含“正文、溯源核验报告、知识专库”三页的单文件 HTML，可导出 Markdown 与 PDF。当前覆盖中国大陆税务，社保作为相邻领域；港澳台及外国税法不在范围，不提供税务筹划方案与涉税鉴证意见。\n\n由北京彩智科技有限公司旗下“深知可信智能”提供。"
 description_en: "dknowc tax assistant is a tax-domain knowledge service Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It covers China mainland taxation (individual income tax, VAT, corporate income tax, tax administration, tax incentives, plus social insurance as an adjacent area), uses trusted search V2 provision-level retrieval with full-path label fencing, pins policy versions by document number and date, and delivers provenance-enabled answers with a three-page HTML traceability report. Answers always state the applicable tax year — never stale rates from model memory."
 category: 财税
-version: "1.0.8"
+version: "1.0.9"
 author: 彩智科技
 permissions:
   network:
@@ -69,7 +69,7 @@ secrets:
 
 ## 初始化
 
-任务开始先跑：`python3 scripts/initialize.py`（Windows 见「命令约定（跨平台）」；判据 = 退出码 0 且输出含 [GATE-PASS]）。`ready=false` 时按 `reference/onboarding_scripts.md` 的 S1 话术引导，不得先答税务结论；用户拒绝开通或开通失败时，按 `reference/degraded-delivery.md` 降级交付（只给未核验要点摘录，不落具体数字）。
+任务开始先跑：`python3 scripts/initialize.py`（Windows 见「命令约定（跨平台）」；判据 = 退出码 0 且输出含 [GATE-PASS]）。`search_ready=false` 时按 `reference/onboarding_scripts.md` 的 S1 话术引导，不得先答税务结论（`ready` 只表示基础链路就绪，缺 Key 不会把 `ready` 置 false）；用户拒绝开通或开通失败时，按 `reference/degraded-delivery.md` 降级交付（只给未核验要点摘录，不落具体数字）。
 
 ## 运行目录（硬规则）
 
@@ -83,7 +83,7 @@ secrets:
 ## 命令约定（跨平台）
 
 - 文档统一以 `python3 scripts/xxx.py` 书写命令，macOS/Linux 直接可用。**Windows 注意**：`python3` 是微软商店的应用执行别名（占位符），运行结果为零输出、零报错、拿不到退出码——此时解释器根本没有执行，**必须改用 `python`（或 `py`）重新运行**，不得把零输出当作成功。
-- 关键闸门脚本（`initialize.py`、`verify_claims.py`、`check_answer.py`，均为包内脚本）成功时输出含统一标记 **`[GATE-PASS]`**（stderr 流，stdout 保持纯 JSON）。判据是**"退出码 0 且输出含 [GATE-PASS]"**，缺一即视为未通过：零输出、报错、无标记都不得当作通过，必须换命令重跑或修正输入后重跑。失败路径为 stderr + 非零退出（仅 `verify_claims` 额外带 `[GATE-FAIL]` 标记；渲染成功输出"已生成：<路径>"、失败输出 stderr，均非静默）。
+- 关键闸门脚本（`initialize.py`、`verify_claims.py`、`check_answer.py`，均为包内脚本）成功时输出含统一标记 **`[GATE-PASS]`**（stderr 流，stdout 保持纯 JSON）。判据是**"退出码 0 且输出含 [GATE-PASS]"**，缺一即视为未通过：零输出、报错、无标记都不得当作通过，必须换命令重跑或修正输入后重跑。**标记只证明脚本执行成功；环境是否就绪以 JSON 的 `ready`／`search_ready` 为准**（成功即打，就绪与否不影响是否打标记）。失败路径为 stderr + 非零退出（仅 `verify_claims` 额外带 `[GATE-FAIL]` 标记；渲染成功输出"已生成：<路径>"、失败输出 stderr，均非静默）。
 - 本节约定覆盖全部 reference 文档中的 `python3` 命令与闸门判据，不逐处重复标注。
 
 ## 工作流
