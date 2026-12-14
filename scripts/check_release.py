@@ -59,11 +59,94 @@ PACKAGE_EXCLUDED_DOC_RE = re.compile(r"\b(CHANGE_log\.md|README\.md)\b")
 # 内部台账编号红线（2026-12-03 母版审核条件 1）：DW-xxxx 属维护侧内部台账编号，
 # 不得随公开包分发。此前全靠人工清理，1.0.5 漏了 3 处脚本注释、1.0.6 继承下来，
 # 故固化为发布检查项（改写历史说明时去掉编号即可，保留「跨平台闸门标记」等语义）。
-INTERNAL_LEDGER_PATTERN = re.compile(r"\bDW-\d{4}\b")
+# 2026-12-10 修盲点：旧的 `\bDW-\d{4}\b` 漏掉「编号后紧跟圈号」形态（如四位数字后接 ④）——圈号在 Python 里
+# 算单词字符，`\b` 在「9 与 ④」之间不成立。改用「前不接字母数字、后不接数字」的边界，
+# 数字后跟圈号/标点/汉字照样命中（与公文线 3.9.17 同口径）。
+INTERNAL_LEDGER_PATTERN = re.compile(r"(?<![A-Za-z0-9])DW-\d{4}(?!\d)")
 # 只管会随包分发的文件：CHANGE_log.md（维护侧变更记录，构建器已排除）、测试与
 # official-docs 工作区都不进包，其中的历史编号是追溯依据，不在此项管辖范围。
 LEDGER_EXEMPT_FILES = {"CHANGE_log.md"}
 LEDGER_EXEMPT_PARTS = {"tests", "official-docs"}
+
+
+# §4-C6（审核规则库 v1.7，2026-12-10 阻断级）：SKILL.md frontmatter 必须可解析。
+# 事故来源：可信搜索 1.8.8 渠道包 delta 把「当前内核：1.0.6」插进 frontmatter 第 2 行，
+# YAML 解析失败、平台侧才发现；本地 check_release 当时不校验 frontmatter，三道门全放过。
+FRONTMATTER_KEY_RE = re.compile(r"^([A-Za-z0-9_-]+):(.*)$")
+FRONTMATTER_REQUIRED_FIELDS = ("name", "description")
+
+
+def validate_skill_frontmatter(text: str) -> list:
+    """校验 SKILL.md 的 frontmatter：可解析 + 必填字段 + 第 2 行是内容（不是说明段）。
+
+    返回问题列表（空列表 = 通过）。优先用 PyYAML 真解析；环境无 yaml 时按审核规则库
+    §4-C6 允许的「纯标准库严格校验」：顶层行必须匹配 `^[A-Za-z0-9_-]+:`，缩进行视为
+    已有字段的续行/嵌套内容；任何混入的正文说明段都会被判失败。
+    """
+    issues = []
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---":
+        return ["SKILL.md frontmatter 缺失：首行不是 ---"]
+    try:
+        end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+    except StopIteration:
+        return ["SKILL.md frontmatter 未闭合：找不到结束 ---"]
+    body = lines[1:end]
+    if not body or not any(line.strip() for line in body):
+        return ["SKILL.md frontmatter 为空"]
+
+    # 第 2 行必须是 frontmatter 内容（key: …），不得是说明段/正文
+    if not FRONTMATTER_KEY_RE.match(body[0]) or body[0].startswith((" ", "\t")):
+        issues.append(f"第 2 行混入正文：{body[0].strip()[:80]}")
+
+    data = {}
+    metadata_version = ""
+    raw = "\n".join(body)
+    try:
+        import yaml  # type: ignore
+    except ImportError:
+        yaml = None
+    if yaml is not None:
+        try:
+            parsed = yaml.safe_load(raw)
+            if not isinstance(parsed, dict):
+                issues.append("frontmatter YAML 解析结果不是键值映射")
+            else:
+                data = parsed
+                meta = data.get("metadata")
+                if isinstance(meta, dict):
+                    metadata_version = str(meta.get("version") or "")
+        except Exception as exc:  # noqa: BLE001
+            issues.append(f"frontmatter YAML 无法解析：{str(exc).splitlines()[0][:120]}")
+    else:
+        current_top = None
+        for line in body:
+            if not line.strip():
+                continue
+            if line[0] in " \t":
+                # 缩进行：属于上一个顶层字段的续行/嵌套内容；只额外抽取 metadata.version
+                if current_top == "metadata":
+                    m = re.match(r"^version:\s*(.+)$", line.strip())
+                    if m:
+                        metadata_version = m.group(1).strip().strip('"')
+                continue
+            m = FRONTMATTER_KEY_RE.match(line)
+            if not m:
+                issues.append(f"frontmatter 行无法解析（疑似正文）：{line.strip()[:80]}")
+                continue
+            key, value = m.group(1), m.group(2).strip()
+            data[key] = value
+            current_top = key
+
+    for key in FRONTMATTER_REQUIRED_FIELDS:
+        value = str(data.get(key) or "").strip()
+        # 允许块状写法（>- / | 等）承接正文，但键必须在、且不能为空
+        if not value:
+            issues.append(f"frontmatter 缺少必填字段或值为空：{key}")
+    version = str(data.get("version") or "").strip() or metadata_version.strip()
+    if not version:
+        issues.append("frontmatter 缺少 version（或 metadata.version）")
+    return issues
 
 
 def main():
@@ -100,6 +183,10 @@ def main():
                     f"{path.relative_to(SKILL_ROOT)}:{line_number}: 内部台账编号 "
                     f"{INTERNAL_LEDGER_PATTERN.search(line).group(0)} 不得进入公开包"
                 )
+        # §4-C6：SKILL.md frontmatter 必须可解析（平台侧 YAML 解析失败会直接装不上）。
+        if path.name == "SKILL.md" and path.parent == SKILL_ROOT:
+            for problem in validate_skill_frontmatter(text):
+                findings.append(f"SKILL.md frontmatter 无法解析/第 2 行混入正文：{problem}")
         # 对外文档自洽检查：只查 SKILL.md 与 reference/，避免 README 自引用误报。
         if path.name == "SKILL.md" or path.parent.name == "reference":
             for line_number, line in enumerate(text.splitlines(), 1):

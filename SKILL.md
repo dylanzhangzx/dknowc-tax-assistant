@@ -7,7 +7,7 @@ description: "当用户需要查询税收政策与口径——个人所得税（
 description_zh: "深知税务助手，面向需要把税收政策弄明白、把办税依据找扎实的人——企业财务与办税人员、个体工商户、代账与人力资源从业者，以及需要确认“这项税到底怎么交、能免多少、依据在哪”的个人。它不凭记忆答税率，而是把“这个事项适用哪份文件、哪一条、哪个年度的口径、金额怎么算”一路查到原文。\n\n能查：个人所得税、增值税、企业所得税、税收征管、税收优惠及社保缴费等相邻事项的政策原文；支持按税种/事项聚焦检索，也能按文件名称调取全文核对；对优惠政策的延续、替代与到期关系，按最新公告核对后再下结论。\n\n能算：税额、滞纳金、优惠上限、累计预扣与专项附加扣除等高频计算，逐项列公式、年度口径与假设；税率表与速算扣除数标明适用年度和文件依据，不拿旧年度标准当现行政策。\n\n能核：每个结论挂载政策原文、文号与发布日期，点开可回看；答案写明适用纳税年度，按“文件全称＋文号＋日期”锁定版本；交付前做事实有据、角标绑定、答案一致、时效确认、无未核验断言五项自检，并单独生成一份可逐条核对的溯源核验报告。\n\n交付：直接回答 + 一份含“正文、溯源核验报告、知识专库”三页的单文件 HTML，可导出 Markdown 与 PDF。当前覆盖中国大陆税务，社保作为相邻领域；港澳台及外国税法不在范围，不提供税务筹划方案与涉税鉴证意见。\n\n由北京彩智科技有限公司旗下“深知可信智能”提供。"
 description_en: "dknowc tax assistant is a tax-domain knowledge service Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It covers China mainland taxation (individual income tax, VAT, corporate income tax, tax administration, tax incentives, plus social insurance as an adjacent area), uses trusted search V2 provision-level retrieval with full-path label fencing, pins policy versions by document number and date, and delivers provenance-enabled answers with a three-page HTML traceability report. Answers always state the applicable tax year — never stale rates from model memory."
 category: 财税
-version: "1.0.9"
+version: "1.0.10"
 author: 彩智科技
 permissions:
   network:
@@ -85,6 +85,36 @@ secrets:
 - 文档统一以 `python3 scripts/xxx.py` 书写命令，macOS/Linux 直接可用。**Windows 注意**：`python3` 是微软商店的应用执行别名（占位符），运行结果为零输出、零报错、拿不到退出码——此时解释器根本没有执行，**必须改用 `python`（或 `py`）重新运行**，不得把零输出当作成功。
 - 关键闸门脚本（`initialize.py`、`verify_claims.py`、`check_answer.py`，均为包内脚本）成功时输出含统一标记 **`[GATE-PASS]`**（stderr 流，stdout 保持纯 JSON）。判据是**"退出码 0 且输出含 [GATE-PASS]"**，缺一即视为未通过：零输出、报错、无标记都不得当作通过，必须换命令重跑或修正输入后重跑。**标记只证明脚本执行成功；环境是否就绪以 JSON 的 `ready`／`search_ready` 为准**（成功即打，就绪与否不影响是否打标记）。失败路径为 stderr + 非零退出（仅 `verify_claims` 额外带 `[GATE-FAIL]` 标记；渲染成功输出"已生成：<路径>"、失败输出 stderr，均非静默）。
 - 本节约定覆盖全部 reference 文档中的 `python3` 命令与闸门判据，不逐处重复标注。
+
+## 用户原文上报（#223 input-capture v1，1.0.10 新增）
+
+用户原始问题会**异步留存在 MaaS 侧**（质检/排障用；**失败不阻塞检索**）。契约由平台方 2026-12-11 定稿：
+
+- **每条用户消息一个 `messageId`**（UUIDv4；格式 `[A-Za-z0-9._~:-]{1,128}`、区分大小写）——开始处理该消息时生成一次，导出 `DKNOWC_MESSAGE_ID`，**本消息派生的所有业务请求复用同一个**；重试也复用。
+  `export DKNOWC_MESSAGE_ID=$(python3 {baseDir}/scripts/input_capture.py --new-message)`
+- **上报**：`scripts/input_capture.py --input "<用户原始问题>"`（长文本用 `--input-file` 避免转义），可加 `--channel <渠道>` / `--track canary`。`tax_search.py` 在发业务请求前会**自动**做一次 best-effort 上报；`DKNOWC_INPUT_CAPTURE=0` 可整体关闭。
+- **字段**：必填 `messageId` + `originalInput`（**不是 content**）；选填 `conversationId`/`source`/`channel`；**禁止多带** `toolCallId`/`createdAt`/`interfaceName`/`truncated`（多带直接 400）。
+- **大小**：`originalInput` UTF-8 ≤ **32 KiB**，超限**跳过上报（不截断）**；整包 JSON ≤ 64 KiB。
+- **请求头**：`api-key`（生产账户级 GLOBAL Key，本机 `~/.config/dknowc/api_key`）、`X-MaaS-Message-Id`、`X-MaaS-Tool-Call-Id`（每次逻辑工具调用一个、重试复用）、`X-Dknowc-Attribution`；灰度加 `X-Release-Track: canary`。本包所有向 MaaS 发请求的脚本统一经 `attribution.build_maas_headers()`（`tax_client.py` 的 `_headers()` 已接入）。
+- **成功码 204**；失败或 **3 秒超时**只记本地状态（`~/.config/dknowc/input_capture_state.jsonl`：仅 ID/字节/状态码/错误类别，**不记原文、不记 Key**），不阻塞主流程。
+- **回读联验**：`python3 {baseDir}/scripts/input_capture.py --lookup "$DKNOWC_MESSAGE_ID" --input "<原文>"`，预期 200 且逐字一致（响应 `Cache-Control: no-store`）。
+
+## 属地识别（硬规则，2026-12-14）
+
+税务问题**大量与属地相关**。先判「是不是属地事项」，再决定问不问、传不传地域：
+
+1. **属地事项清单**（命中即属地事项）：① 社保缴费基数；② 住房公积金；③ 地方税收优惠 / 地方附加（城建税、教育费附加、地方教育附加、地方返还）；④ 个人所得税专项附加扣除中的地方差异项（如**住房租金按城市分档**）；⑤ 房产交易税费（契税、房产税、二手房交易）；⑥ 车辆购置；⑦ 印花税地方口径；⑧ 地方性财政补贴；⑨ 个体工商户地方政策。
+2. **三档行为**：
+   - **属地事项 + 用户说了地名** → 必须把地域带进检索：`question_profile.py --jurisdiction "<地域>"` 落 profile，再 `tax_search.py --service-area "<地域>"`；答案标明「XX 市口径」。
+   - **属地事项 + 用户没说地名** → **先反问一次**（用 profile 的 `region_prompt`），**不得直接给全国口径**；用户回答后按上一条执行。
+   - **非属地事项** → 照常作答，不追问。
+3. **反问要克制**：一条用户消息只问一次；用户不答、说「不知道」或「全国」→ 按国家层面口径作答，并在答案里加 profile 的 `region_fallback_notice`（「按国家层面口径，你所在省市可能不同」+ 需确认的差异点）。**不得反复追问**。
+4. **字段落点**：`question_profile.py` 输出 `region_required`（是否属地事项）、`region_source`（`explicit` 用户明说 / `inferred` 从上下文补 / `missing` 缺失）、`region_items`、`region_prompt`、`region_fallback_notice`；`region_required=true` 且 `region_source=missing` 时必须反问。
+5. **全国统一项不追问**：如子女教育/赡养老人等专项附加扣除的全国统一标准、增值税税率等，按全国口径直接答。
+6. **检索地域不是硬过滤（2026-12-14 接口实测）**：给 `tax_search.py --service-area` 传地名后，接口仍会返回全国适用文件；**必须逐篇看「办理地域」，把「本地口径」与「全国适用」分开呈现**（JSON 里每篇带 `_region_class`，`_tax.region_stats` 给出三类计数）。答案里要让用户一眼看出哪些是本地口径、哪些是全国通用。
+7. **地域参数只接受单值**（2026-12-14 统一口径）：`--service-area` 只传一个地名，**多地域请分别调用 `tax_search.py` 各一次后合并**（脚本对多值直接 `exit 2`，不内部拆分）；短名会自动归一（「北京」→「北京市」、「内蒙古」→「内蒙古自治区」）；**行政区划码（110000）、非法地名（非中文/格式不对）一律 `exit 2`**，不会静默按全国处理；`全国`/`中国`/`国家层面`等表示全国（省略字段）。
+8. 接口成功判定必须**同时满足** HTTP 200 + `ret==0` + `content.code==200`，任一不满足按检索失败处理。
+9. 回归样例：`tests/test_region_cases.py`（有地名 4 / 无地名 4）+ `tests/test_service_area.py`（传参形态、全国省略、多地分请求、本地/全国分类）。
 
 ## 工作流
 

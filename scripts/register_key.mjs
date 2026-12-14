@@ -20,7 +20,7 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
-import { randomInt } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 import { fileURLToPath } from "url";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -261,9 +261,20 @@ function buildAttributionHeader() {
     return parts.join(";");
   } catch { return null; }
 }
+// #223 原文上报相关头（2026-12-11 契约）：同一用户消息复用 X-MaaS-Message-Id；
+// 每次逻辑工具调用一个 X-MaaS-Tool-Call-Id（本进程内复用，重试同一进程即复用）。
+const MESSAGE_ID = (process.env.DKNOWC_MESSAGE_ID || "").trim();
+const TOOL_CALL_ID = (process.env.DKNOWC_TOOL_CALL_ID || "").trim() || randomUUID();
+function withMessageHeaders(headers) {
+  const out = { ...headers, "X-MaaS-Tool-Call-Id": TOOL_CALL_ID };
+  if (MESSAGE_ID) out["X-MaaS-Message-Id"] = MESSAGE_ID;
+  return out;
+}
+// 统一出口：来源声明 + #223 消息/工具调用头（所有向 MaaS 的请求都经这里）
 function withAttribution(headers) {
   const attr = buildAttributionHeader();
-  return attr ? { ...headers, "X-Dknowc-Attribution": attr } : headers;
+  const base = attr ? { ...headers, "X-Dknowc-Attribution": attr } : { ...headers };
+  return withMessageHeaders(base);
 }
 
 // —— 极简 Cookie 会话 ——

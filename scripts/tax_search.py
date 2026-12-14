@@ -293,6 +293,39 @@ def resolve_output_path(args: argparse.Namespace) -> Path:
     return target
 
 
+REGION_LOCAL = "本地口径"
+REGION_NATIONWIDE = "全国适用"
+REGION_OTHER = "其他地区"
+
+
+def _core_place(text: str) -> str:
+    return re.sub(r"(省|市|自治区|特别行政区|自治州|地区|县|区)$", "", (text or "").strip())
+
+
+def classify_article_region(article: Dict[str, Any], areas: List[str]) -> str:
+    """按「办理地域」把一篇材料归为：本地口径 / 全国适用 / 其他地区。
+
+    检索地域不是硬过滤：传 ["北京市"] 仍会返回全国适用文件，必须逐篇分类后分开呈现。
+    """
+    place = str(article.get("办理地域") or "").strip()
+    if not place or place in {"中国", "全国", "中华人民共和国", "国家"}:
+        return REGION_NATIONWIDE
+    for area in areas or []:
+        if not area:
+            continue
+        if place == area or area in place or place in area or _core_place(place) == _core_place(area):
+            return REGION_LOCAL
+    return REGION_OTHER
+
+
+def summarize_regions(articles: List[Dict[str, Any]]) -> Dict[str, int]:
+    stats = {REGION_LOCAL: 0, REGION_NATIONWIDE: 0, REGION_OTHER: 0}
+    for article in articles:
+        key = str(article.get("_region_class") or REGION_OTHER)
+        stats[key] = stats.get(key, 0) + 1
+    return stats
+
+
 def run(args: argparse.Namespace) -> Dict[str, Any]:
     ref_date = date.today().isoformat()
 
@@ -315,11 +348,13 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         print("阶段二（联网检索）不使用 policyLabels：联网网页不携带库内标签，已忽略标签参数",
               file=sys.stderr)
         labels = []
+    # 地域参数：客户端只接受单值；行政区划码/多值/非法地名由 normalize_service_area 直接 exit 2
+    area = client.normalize_service_area(args.service_area)
     body = client.semantic_search(
         query,
         limit_articles=args.limit_articles,
         segment_count=args.segment_count,
-        service_area=(args.service_area or None),
+        service_area=area,
         policy_labels=labels or None,
         search_channel=(args.search_channel or None),
     )
@@ -327,6 +362,10 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         print(f"检索结果：带标签 {labels} 返回 0 条（按契约不作静默降级；如需无标签结果请另发一次检索）",
               file=sys.stderr)
     articles = build_semantic_articles(body, args.search_channel or "")
+    for article in articles:
+        article["_检索地域"] = area or "全国"
+        article["_region_class"] = classify_article_region(article, [area] if area else [])
+    region_stats = summarize_regions(articles)
     # 校验返回的文件标签是否都在目录里（目录外标签说明数据侧有一致性问题）
     tag_unknown = []
     if tag_catalog:
@@ -341,7 +380,14 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "mode": "semantic",
         "query": query,
         "policy_labels": labels,
-        "service_area": args.service_area or "",
+        "service_area": area or "",
+        "service_areas": [area] if area else [],
+        "region_stats": region_stats,
+        "region_details": [],
+        "region_notice": (
+            "检索地域不是硬过滤：传地域仍会返回全国适用文件；"
+            "作答须把「本地口径」与「全国适用」分开呈现" if area else ""
+        ),
         "search_channel": args.search_channel or "",
         "tid": body.get("tid") or "",
         "article_count": len(articles),
@@ -359,7 +405,8 @@ def main() -> None:
     parser.add_argument("--query", help="检索词：一税种/一事项一条聚焦短查询（主路）")
     parser.add_argument("--file", help="文件标题：全文兜底（政策条件筛选→正文→全文下载），不切条")
     parser.add_argument("--policy-labels", default="", help="标签过滤（完整路径，逗号分隔）。税务族=政策/主题标签/财政、金融、审计/税务；社保族=政策/主题标签/劳动、人事、监察/社会保障；可传短名自动解析")
-    parser.add_argument("--service-area", default="", help="地域（如 北京市）；注意核对结果是否真的限定在该地")
+    parser.add_argument("--service-area", default="",
+                        help="地域（规范中文地名或常用短名，如 北京市/北京）；只接受单值，多地域请分别调用后合并。全国不传")
     parser.add_argument("--search-channel", default="", choices=["", "webSearch", "govSearch", "wxSearch"],
                         help="阶段二联网检索：webSearch=互联网网页（非官方来源，自动打标）；govSearch=政府站定向；wxSearch=微信生态。不传=只查库内")
     parser.add_argument("--limit-articles", type=int, default=10, help="最多返回材料数（默认 10）")
@@ -371,6 +418,15 @@ def main() -> None:
     parser.add_argument("--json-only", action="store_true", help="仅输出 JSON")
     parser.add_argument("--timeout", type=int, default=90, help="单次请求超时秒数（默认 90）")
     args = parser.parse_args()
+
+    # #223 原文上报（best-effort：3 秒超时、失败只记本地状态，绝不阻塞检索）
+    # 开关：DKNOWC_INPUT_CAPTURE=0 关闭；messageId 取 DKNOWC_MESSAGE_ID（无则本进程新生成）。
+    if args.query or args.file:
+        try:
+            from input_capture import report_best_effort
+            report_best_effort(args.query or args.file)
+        except Exception:
+            pass
 
     try:
         body = run(args)
@@ -393,6 +449,16 @@ def main() -> None:
     if not args.json_only:
         data = (body.get("content") or {}).get("data") or {}
         print(f"模式：{(body.get('_tax') or {}).get('mode')}｜材料：{data.get('文章数量')} 条")
+        _meta = body.get("_tax") or {}
+        if _meta.get("region_stats"):
+            _rs = _meta["region_stats"]
+            area_text = _meta.get("service_area") or "全国"
+            print(f"地域：{area_text}｜本地口径 {_rs.get('本地口径', 0)} 篇"
+                  f"｜全国适用 {_rs.get('全国适用', 0)} 篇"
+                  f"｜其他地区 {_rs.get('其他地区', 0)} 篇")
+            for _d in _meta.get("region_details") or []:
+                print(f"  - {_d['service_area']}：本地 {_d.get('本地口径', 0)} / "
+                      f"全国 {_d.get('全国适用', 0)} / 其他 {_d.get('其他地区', 0)}")
         for idx, article in enumerate(data.get("检索文章") or [], start=1):
             print(f"{idx}. {article.get('文章标题')}｜{article.get('文号') or article.get('数据源')}｜{article.get('发布日期')}")
             for para in (article.get("段落") or [])[:1]:

@@ -1,8 +1,25 @@
 # CHANGE_log · dknowc-tax-assistant
 
-## 未发版 · 源树领先 1.0.8（initialize 契约统一，2026-12-10）
+## v1.0.10（2026-12-11，接入 #223 用户原文上报；报告内核仍 1.0.6）
 
-> 本节记录**已进开发母版、尚未打包/未送审**的改动。**1.0.8 包与已发布内容不变**（母版包 SHA-256 `a99621c9…f501ee3f`，不覆盖、不重打）；下次出包版本升 **1.0.9**，重走母版批 + 渠道批。
+**为什么出这一版**：平台上线「用户原文上报」（#223，李楠已验证生产 + 灰度），要求全产品线把用户原始问题上报 MaaS 侧，用于串联「用户原话 ↔ 产品/版本/渠道 ↔ 调用结果」。样板为深知可信搜索 1.8.10 / 深知公文写作 3.9.18。1.0.9 已发布，按「已发布版本号不复用」升 **1.0.10**。
+
+- **新增 `scripts/input_capture.py`**（`source=dknowc-tax-assistant`）：`POST https://open.dknowc.cn/open-api/maas/input-capture/v1/messages`，头 `api-key`（生产 GLOBAL Key）+ `Content-Type`，成功码 **204**；body 只带 `messageId` + `originalInput`（+ 可选 `conversationId`/`source`/`channel`），**禁带** `toolCallId`/`createdAt`/`interfaceName`/`truncated`；`originalInput` ≤ 32 KiB（超限**跳过不截断**）、整包 ≤ 64 KiB；**3 秒超时**、失败只记本地状态（`~/.config/dknowc/input_capture_state.jsonl`，仅 ID/字节/状态码/错误类别，**不记原文、不记 Key**）、**不阻塞**；支持 `--new-message` / `--new-tool-call` / `--lookup`（回读联验）/ `--track canary`；`DKNOWC_INPUT_CAPTURE=0` 可整体关闭。
+- **`scripts/attribution.py` 扩展**：新增 `new_message_id()` / `new_tool_call_id()` / `is_valid_message_id()` / `current_message_id()` / `build_maas_headers()`；统一构造 `X-Dknowc-Attribution` + `X-MaaS-Message-Id` + `X-MaaS-Tool-Call-Id`（messageId 取 `DKNOWC_MESSAGE_ID`、一条用户消息复用；toolCallId 每次逻辑调用一个、重试复用）。
+- **所有向 MaaS 的业务请求统一走新头**：`tax_client.py` 的 `_headers()` 改走 `build_maas_headers()`（检索 / 政策筛选 / 正文 / 版本 / 全文下载全覆盖；头构造失败只降级为「无声明」，不阻断请求）；`register_key.mjs` 所有请求补 `X-MaaS-Message-Id` / `X-MaaS-Tool-Call-Id`。
+- **`tax_search.py` 发业务请求前自动 best-effort 上报**用户原始问题（`--query`/`--file`），失败不影响检索。
+- **`SKILL.md` 新增「用户原文上报」节**（messageId 生成与复用、字段与禁带项、大小/超时/失败策略、回读联验）；WorkBuddy overlay `SKILL.md` 同步重生（保留 WB 独有兜底交付与 stdout 标记口径）。
+- **自测（2026-12-11，生产）**：上报 **204**（`status=ok`）；回读 **200** 且 `matched=true`、`Cache-Control: no-store`；不可达地址 → `failed_nonblocking` 且 **exit 0**（不阻塞）；新增 `tests/test_input_capture.py` **13 项**（字段契约 / 超限跳过 / messageId 校验 / 204 / 失败不阻塞 / 状态日志不含原文与 Key / 回读一致 / 统一头）。
+- **验证**：9 个测试文件逐文件全跑 **180 项全过**（`unittest discover` 88 + `test_two_track` 68 + `test_register_key_channel` 24）；`check_release.py` `[GATE-PASS]`；两次打包 11 个产物 SHA 完全一致、包=源；报告内核 1.0.6 未动、业务判定与退出码未变、注册话术未改。
+- **2026-12-14 渠道一致性修复（审核观察）**：`package/lenovo-dist-v1.0.10/` 手工镜像陈旧（第一版内容），已用 canonical 刷新（`cc615cb5…`，431,777 B / 40 文件）；`tools/build_channel.py` 新增 `verify_channel_consistency()`（构建后逐渠道核对 `tax_client/tax_search/question_profile/input_capture/attribution/render` 与母版逐字节一致，含当前版本 lenovo 镜像）；新增 `tests/test_channel_consistency.py` 2 项。母版包 `5d686967…` 未改动。
+- **2026-12-14 构建归档闸门（工具链，不进包）**：`tools/build_channel.py` 增打包前检查——目标 zip 已存在时必须先在 `package/_archive/` 找到同 SHA-256 副本，否则 exit 1 且不覆盖任何文件；`--archive-existing` 自动归档到 `package/_archive/pre-repack-<日期>/` 并记 SHA 清单后再重打。防止重封丢「改前件」；`tests/test_build_archive_gate.py` 4 项回归。**现有 11 包 SHA 未变。**
+- **2026-12-14 第二版（service_area 接入，取代第一版 `c477caac…`）**：按接口线实测契约把 `service_area` 接上——`tax_client.semantic_search()` 改为 JSON body 数组单值（`["北京市"]`）、全国/非法值省略字段、多值报错、成功判定加 `ret==0`；`tax_search.py` 支持 `--service-area` 逗号多值（每地各发一次请求后合并），并按每篇「办理地域」输出 `_region_class`（本地口径/全国适用/其他地区）与 `_tax.region_stats/region_details/region_notice`，命令行打印三类计数；`SKILL.md` 补「检索地域不是硬过滤，必须分开呈现」；新增 `tests/test_service_area.py` 7 项。三个本地包版本号仍 1.0.10，11 包全部重打（母版包 `c477caac…` → `5d686967…`）。
+- **2026-12-14 同号重封：属地识别（张子玄急需项）**：`question_profile.py` 增 9 类属地事项清单（社保基数/公积金/地方税优与附加/个税专项附加扣除地方差异项（住房租金）/房产交易税费/车辆购置/印花税地方口径/地方性财政补贴/个体工商户地方政策）与 `region_required`、`region_source`（explicit/inferred/missing）、`region_items`、`region_prompt`、`region_fallback_notice`；三档行为（有地名→传 `tax_search --service-area` 并标「XX 市口径」；无地名→**先反问一次**；非属地→照常）；`SKILL.md` 增「属地识别（硬规则）」节；`tests/test_region_cases.py` 8 条样例（4 有地名/4 无地名）。**版本号仍 1.0.10，11 包全部重打**（母版包 SHA `872faa75…` → `c477caac…`；原 1.0.10 两批审核结论作废、需复审）；#223 上报逻辑与内核 1.0.6 未动。
+- **版本与渠道**：升 **1.0.10**；11 个渠道产物全出（母版包 = skillhub **`872faa75…5d19fd`**，428,568 B / 40 文件）；清单 `package/SHA256SUMS-v1.0.10.txt`；1.0.9 包保留在工作位（母版批已过、渠道批与手传未完成，待发布决策后再归档）。
+
+## v1.0.9（2026-12-10，报告内核 1.0.5 → 1.0.6 ＋ initialize 契约统一）
+
+> 1.0.8 已发布，按「已发布版本号不复用」升 **1.0.9**；母版批通过（0 阻断 / 0 条件 / 2 观察，观察已修），11 个渠道产物全出（母版包 = skillhub `5ab48076…`，420,723 B / 39 文件）。
 
 - **`scripts/initialize.py` 按 2026-12-10 统一契约（A 方案：只统一契约，不降级功能）调整**：
   - **`[GATE-PASS]` 改为「成功即打」**：只要脚本正常执行完（exit 0）就打标记，与 `ready`/`search_ready` 真假无关；**标记仍只走 stderr**、stdout 保持纯 JSON（沿用 2026-11-27 复审已闭环口径，不回退到 stdout）。**标记文案同步改为 `[GATE-PASS] initialize: 执行完成`**（原「环境就绪」与「成功即打 ≠ 就绪」矛盾）。
@@ -15,6 +32,8 @@
 - **测试**：新增 `tests/test_initialize_contract.py`（11 项：13 必选键与类型、无 Key/有 Key/Key 文件三场景、`--help`、未知参数/位置参数/缩写 exit 2、`ready=false` 仍打标记、401/403 只挡检索、`registration_ready` 命名）；`tests/test_gate_markers.py`、`tests/test_initialize_key.py` 同步断言。
 - **验证（2026-12-10）**：`unittest` **71 项全过**（原 60 + 新增 11）、两轨 68、注册通行码 24；`check_release.py` `[GATE-PASS]`；`--contract` 内核 1.0.5 不变；改动只在开发母版，`public/` 与 `package/` 未动、无 `__pycache__`。
 
+
+- **出包与自检（2026-12-10）**：`tools/build_channel.py --all` → 11/11 built；11 个产物（10 个渠道 zip + lenovo dist；**母版包 = skillhub 包，确定性构建逐字节一致**）全部 `1.0.9`，覆盖 12 个渠道位。**同内容连打两次 SHA 完全一致**；包=源逐字节一致；9 个测试文件逐文件全跑 **167 项全过**（`unittest discover` 75 + `test_two_track` 68 + `test_register_key_channel` 24；含 2026-12-10 新增的台账编号正则 2 项、frontmatter 2 项）；`check_release.py` `[GATE-PASS]`；`--contract` → 内核 `1.0.6`、`scripts_sha256` 5/5 对齐锁定包；全包内部台账编号扫描 0 命中。清单 `package/SHA256SUMS-v1.0.9.txt`（11 项 `shasum -c` 全 OK）；人读台账见 `package/PACKAGE_HISTORY.md`。1.0.8 全部包保留未动。
 
 ## v1.0.8（2026-12-08，内核 1.0.4 → 1.0.5；修复报告页眉泄漏域名与内部枚举）
 
