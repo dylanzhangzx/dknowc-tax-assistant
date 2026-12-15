@@ -1,5 +1,14 @@
 # CHANGE_log · dknowc-tax-assistant
 
+## v1.0.11（2026-12-15，报告内核 1.0.6 → 1.0.7；政策时效性 + 同文号去重 + 反馈修复）
+
+- **报告内核 1.0.7（rev6，锁定包 SHA `dfaab590…`）**：5 个内核脚本逐字节替换（`cmp` 5/5），`--contract` → `kernel_version 1.0.7`；证据指纹改用**稳定身份**（`article_id`=真实文章Id；无 URL 时才回落），答案指纹吸收渲染侧归一化（短标题升格/全角【n】/脚注[^n] 不再恒 stale）；`#citation-map` 可读；19xx 年份材料正常渲染。
+- **政策时效性**：`validityFilter` 双轨（查询含现行/最新/还有效 → true，A/B 10 条无召回归零）；`validityStatus` 进主链路（`版本状态`/`时效状态`：现行有效/已失效或废止/尚未生效）；`source_cards` 增 `validity_status`；答案强制「适用年度+文号+发布日+时效状态」四件套；`verify_claims` 拦截「已失效或废止」材料作现行依据；`check_answer` 角标计作出处。
+- **R-6 同文号去重**：`merge_search_results` 按文号归一化去重（官方优先→日期新→内容多），其余来源记入 `同文不同源`；`search_meta.same_doc_merged` 留痕。
+- **稳定身份贯通**：`merge_search_results` 透传真实 `文章Id`（及办理地域/文件标签等），`source_cards` 输出独立 `article_id`（与数字 `id` 并存、不互相覆盖），`verify_claims` 证据指纹用文章Id；材料换序指纹不变、无 URL 换篇必 stale。
+- **反馈小改**：`tax_search` 成功打 `[GATE-PASS]`；`--out/--run` 文档统一（首建 --out、后续 --run）；材料 id 数字化并兼容旧 `s1` 写法。
+- **验证**：9 文件全跑测试通过；`check_release` `[GATE-PASS]`；引擎联验清单 0/A/B/C/D/E/F 全过（详见 `docs/实测记录/内核1.0.7联验-20261215.md`）。
+
 ## v1.0.10（2026-12-11，接入 #223 用户原文上报；报告内核仍 1.0.6）
 
 **为什么出这一版**：平台上线「用户原文上报」（#223，李楠已验证生产 + 灰度），要求全产品线把用户原始问题上报 MaaS 侧，用于串联「用户原话 ↔ 产品/版本/渠道 ↔ 调用结果」。样板为深知可信搜索 1.8.10 / 深知公文写作 3.9.18。1.0.9 已发布，按「已发布版本号不复用」升 **1.0.10**。
@@ -13,6 +22,7 @@
 - **验证**：9 个测试文件逐文件全跑 **180 项全过**（`unittest discover` 88 + `test_two_track` 68 + `test_register_key_channel` 24）；`check_release.py` `[GATE-PASS]`；两次打包 11 个产物 SHA 完全一致、包=源；报告内核 1.0.6 未动、业务判定与退出码未变、注册话术未改。
 - **2026-12-14 渠道一致性修复（审核观察）**：`package/lenovo-dist-v1.0.10/` 手工镜像陈旧（第一版内容），已用 canonical 刷新（`cc615cb5…`，431,777 B / 40 文件）；`tools/build_channel.py` 新增 `verify_channel_consistency()`（构建后逐渠道核对 `tax_client/tax_search/question_profile/input_capture/attribution/render` 与母版逐字节一致，含当前版本 lenovo 镜像）；新增 `tests/test_channel_consistency.py` 2 项。母版包 `5d686967…` 未改动。
 - **2026-12-14 构建归档闸门（工具链，不进包）**：`tools/build_channel.py` 增打包前检查——目标 zip 已存在时必须先在 `package/_archive/` 找到同 SHA-256 副本，否则 exit 1 且不覆盖任何文件；`--archive-existing` 自动归档到 `package/_archive/pre-repack-<日期>/` 并记 SHA 清单后再重打。防止重封丢「改前件」；`tests/test_build_archive_gate.py` 4 项回归。**现有 11 包 SHA 未变。**
+- **2026-12-14 第三版（地域参数统一校验，取代第二版 `5d686967…`）**：`normalize_service_area` 统一为——行政区划码（110000）/多值（北京,上海）/非法地名（abc）**一律 exit 2**；全国类 token（全国/中国/中华人民共和国/国家/国家层面/中国大陆/全国各地/大陆/内地/nationwide）省略字段；短名按**法律线 `region_gate.py` 34 项表**归一（北京→北京市、内蒙古→内蒙古自治区），不自写；空 → None。`tax_search.py` 回退为单值单次请求（多地域由上层分别调用后合并，不再内部拆分）。`SKILL.md` 同步更新。**11 包重打**（母版包 `5d686967…` → `ab550b4f…`，434,134 B / 40 文件），旧包经归档闸门归档到 `package/_archive/pre-repack-20261214/`。
 - **2026-12-14 第二版（service_area 接入，取代第一版 `c477caac…`）**：按接口线实测契约把 `service_area` 接上——`tax_client.semantic_search()` 改为 JSON body 数组单值（`["北京市"]`）、全国/非法值省略字段、多值报错、成功判定加 `ret==0`；`tax_search.py` 支持 `--service-area` 逗号多值（每地各发一次请求后合并），并按每篇「办理地域」输出 `_region_class`（本地口径/全国适用/其他地区）与 `_tax.region_stats/region_details/region_notice`，命令行打印三类计数；`SKILL.md` 补「检索地域不是硬过滤，必须分开呈现」；新增 `tests/test_service_area.py` 7 项。三个本地包版本号仍 1.0.10，11 包全部重打（母版包 `c477caac…` → `5d686967…`）。
 - **2026-12-14 同号重封：属地识别（张子玄急需项）**：`question_profile.py` 增 9 类属地事项清单（社保基数/公积金/地方税优与附加/个税专项附加扣除地方差异项（住房租金）/房产交易税费/车辆购置/印花税地方口径/地方性财政补贴/个体工商户地方政策）与 `region_required`、`region_source`（explicit/inferred/missing）、`region_items`、`region_prompt`、`region_fallback_notice`；三档行为（有地名→传 `tax_search --service-area` 并标「XX 市口径」；无地名→**先反问一次**；非属地→照常）；`SKILL.md` 增「属地识别（硬规则）」节；`tests/test_region_cases.py` 8 条样例（4 有地名/4 无地名）。**版本号仍 1.0.10，11 包全部重打**（母版包 SHA `872faa75…` → `c477caac…`；原 1.0.10 两批审核结论作废、需复审）；#223 上报逻辑与内核 1.0.6 未动。
 - **版本与渠道**：升 **1.0.10**；11 个渠道产物全出（母版包 = skillhub **`872faa75…5d19fd`**，428,568 B / 40 文件）；清单 `package/SHA256SUMS-v1.0.10.txt`；1.0.9 包保留在工作位（母版批已过、渠道批与手传未完成，待发布决策后再归档）。

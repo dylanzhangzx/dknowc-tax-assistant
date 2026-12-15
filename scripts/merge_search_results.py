@@ -201,6 +201,15 @@ def _to_article(item: Dict[str, Any], default_key: str = "") -> Dict[str, Any]:
         if snap:
             article["screenShotPath"] = snap
             break
+    # 稳定身份透传（1.0.7 联验 0.1/0.2）：文章Id 是证据指纹的无链接兜底身份，
+    # 缺它内核只能回落展示编号 → 材料换序即变指纹；编号（id）另行由合并序号生成，二者并存。
+    article_id = _first_value(item, "文章Id", "articleId", "article_id")
+    if article_id:
+        article["文章Id"] = article_id
+    for passthrough in ("办理地域", "文件标签", "文章类型", "检索类型"):
+        value = item.get(passthrough)
+        if value not in (None, "", [], {}):
+            article[passthrough] = value
     # 文号键链（2026-10-23）：「发文字号」是 V2 可信路文章级实际键名（policy 路实测返回，
     # 如 商办消费函〔2021〕58号）——缺它则 V2 文号全靠 policyFiles 本地匹配兜底（writtenText
     # 偶发为空，兜底不稳）；`writtenText` 为深搜接口 10-23 新增文章级键（标题命中 policyFiles
@@ -517,6 +526,46 @@ def main() -> None:
         _art.pop("_route_idx", None)
         _art.pop("_para_contrib", None)
 
+    # —— 同文号去重（R-6，2026-12-15）——
+    # "标题+URL" 双键去重兜不住"同一文号、不同标题变体/不同来源"的重复（实测 44 号公告两份）。
+    # 规则：同文号只保留一篇（官方优先 → 发布日期新优先 → 内容多优先），
+    # 其余来源记入保留篇的 `同文不同源` 列表，不单独成篇。
+    def _norm_doc_no(value: Any) -> str:
+        text = re.sub(r"\s+", "", str(value or ""))
+        return (text.replace("〔", "[").replace("〕", "]")
+                .replace("（", "(").replace("）", ")").upper())
+
+    _doc_groups: Dict[str, List[Dict[str, Any]]] = {}
+    _doc_order: List[str] = []
+    for _art in merged:
+        _no = _norm_doc_no(_art.get("文号") or _art.get("发文字号") or "")
+        _key = _no or f"__no_doc__{len(_doc_order)}"
+        if _key not in _doc_groups:
+            _doc_groups[_key] = []
+            _doc_order.append(_key)
+        _doc_groups[_key].append(_art)
+    _merged_by_doc: List[Dict[str, Any]] = []
+    _doc_merged = 0
+    for _key in _doc_order:
+        _group = _doc_groups[_key]
+        if len(_group) == 1:
+            _merged_by_doc.append(_group[0])
+            continue
+        _best = max(_group, key=lambda a: (
+            0 if _is_unofficial(a) else 1,
+            str(a.get("发布日期") or ""),
+            len(json.dumps(a.get("段落") or [], ensure_ascii=False)),
+        ))
+        _others = [a for a in _group if a is not _best]
+        _best["同文不同源"] = [
+            {"数据源": str(a.get("数据源") or ""), "源网址": str(a.get("源网址") or ""),
+             "标题": str(a.get("文章标题") or "")[:80]}
+            for a in _others
+        ]
+        _merged_by_doc.append(_best)
+        _doc_merged += len(_others)
+    merged = _merged_by_doc
+
     # 显式材料编号（1.4.0）：给每篇材料盖上 `编号` = 它在合并产物中的 1-based 序号。
     # 渲染器优先读材料上的显式编号（render_trace_html.source_from_article 的 explicit_id），
     # 答案角标 [n] 因此锚定在一个"读得到"的编号上，不必让模型去数数组位置——
@@ -555,7 +604,7 @@ def main() -> None:
         raise SystemExit(f"错误：{exc}") from None
 
     result = {
-        "search_meta": {"merged": True, "input_routes": len(args.input), "merged_from": [str(Path(x).name) for x in args.input]},
+        "search_meta": {"merged": True, "input_routes": len(args.input), "merged_from": [str(Path(x).name) for x in args.input], "same_doc_merged": _doc_merged},
         "content": {"data": {"检索文章": merged, "policyFiles": pf_out}},
     }
 

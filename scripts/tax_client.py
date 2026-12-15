@@ -231,12 +231,22 @@ def get_full_text(file_id: str) -> Tuple[Dict[str, Any], str]:
     return content, download_text(url)
 
 
+VALIDITY_FILTER_QUERY_WORDS = ("现行", "最新", "还有效", "仍然有效", "有效期", "现行有效")
+
+
+def _wants_validity_filter(query: str) -> bool:
+    """查询是否明确在问「现行/最新」——只有这类才开服务端时效过滤（避免召回归零）。"""
+    text = str(query or "")
+    return any(word in text for word in VALIDITY_FILTER_QUERY_WORDS)
+
+
 def semantic_search(
     query: str,
     limit_articles: int = 10,
     segment_count: int = 8,
     material_length: int = 25000,
     service_area: Optional[str] = None,
+    validity_filter: Optional[bool] = None,
     policy_labels: Optional[List[str]] = None,
     search_channel: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -258,6 +268,11 @@ def semantic_search(
         # 数据权威性：返回"权威/非权威"，渲染层据此打来源徽标；字段很小，默认打开。
         "dataAuthority": True,
     }
+    # 时效过滤（2026-12-15）：双轨——查询含「现行/最新/还有效…」时开 true 过滤失效文件；
+    # 其余查询保持 false（历史实测：true 时召回经常为 0，不能全开），失效文件由后置
+    # `版本状态` 标注 + 答案四件套兜底。
+    payload["validityFilter"] = bool(
+        _wants_validity_filter(query) if validity_filter is None else validity_filter)
     area = normalize_service_area(service_area)
     if area:  # 全国/非法值不传字段（传了会 200 但无效）
         payload["service_area"] = [area]

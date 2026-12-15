@@ -227,6 +227,19 @@ def run_fulltext(target: str, max_chars: Optional[int] = None) -> Dict[str, Any]
 
 # ---------- V2 语义主路 ----------
 
+VALIDITY_STATUS_LABELS = {
+    "EXPIRED_OR_REPEALED": "已失效或废止",
+    "NOT_YET_EFFECTIVE": "尚未生效",
+    "OTHER": "现行有效",
+}
+
+
+def validity_status_label(raw: Any) -> str:
+    """接口 validityStatus → 人读时效状态；未知/缺失返回空串（答案按「时效待核验」处理）。"""
+    code = str(raw or "").strip().upper()
+    return VALIDITY_STATUS_LABELS.get(code, "")
+
+
 def build_semantic_articles(body: Dict[str, Any], search_channel: str = "") -> List[Dict[str, Any]]:
     data = (body.get("content") or {}).get("data") or {}
     articles = [x for x in (data.get("检索文章") or []) if isinstance(x, dict)]
@@ -243,6 +256,13 @@ def build_semantic_articles(body: Dict[str, Any], search_channel: str = "") -> L
         # V2 文号键名是「发文字号」，统一补一份「文号」供下游渲染/核对使用
         if article.get("发文字号") and not article.get("文号"):
             article["文号"] = article["发文字号"]
+        # 时效状态进主链路（2026-12-15）：接口 validityStatus → 人读「版本状态」，
+        # 供 source_cards / 答案四件套使用；读不到留空，答案标「时效待核验」。
+        raw_status = article.get("validityStatus") or article.get("版本状态")
+        label = validity_status_label(raw_status)
+        if label:
+            article["版本状态"] = label
+            article["时效状态"] = label
         # V2 的段落字段已是原文原段；统一匹配等级文案，避免渲染层把它当低置信段落
         for para in article.get("段落") or []:
             if isinstance(para, dict) and not para.get("匹配等级"):
@@ -446,6 +466,7 @@ def main() -> None:
     path.write_text(raw, encoding="utf-8")
     print(f"已保存税务检索 JSON：{path}")
     print(f"运行目录：{path.parent}")
+    print("[GATE-PASS] tax_search: 检索完成", file=sys.stderr)
     if not args.json_only:
         data = (body.get("content") or {}).get("data") or {}
         print(f"模式：{(body.get('_tax') or {}).get('mode')}｜材料：{data.get('文章数量')} 条")

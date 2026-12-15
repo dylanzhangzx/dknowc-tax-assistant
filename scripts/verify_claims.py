@@ -240,7 +240,13 @@ def _as_list(value: Any) -> List[str]:
 
 def verify(claims: List[Dict[str, Any]], sources: List[Dict[str, Any]],
            profile: Dict[str, Any], answer: str = "") -> Dict[str, Any]:
-    source_map = {str(s.get("id")): s for s in sources}
+    def _norm_sid(value: Any) -> str:
+        """材料 id 兼容：s1 / 1 视为同一份（统一前的旧台账 s1 写法仍可校验）。"""
+        text = str(value or "").strip()
+        m = re.fullmatch(r"[sS](\d+)", text)
+        return m.group(1) if m else text
+
+    source_map = {_norm_sid(s.get("id")): s for s in sources}
     claim_map = {str(c.get("id")): c for c in claims if c.get("id")}
     question_jurisdiction = str(profile.get("jurisdiction") or "").strip()
     question_tax_types = set(_as_list(profile.get("tax_types")))
@@ -277,12 +283,17 @@ def verify(claims: List[Dict[str, Any]], sources: List[Dict[str, Any]],
             )
 
         source_ids = _as_list(claim.get("source_ids"))
-        cited = [source_map[str(sid)] for sid in source_ids if str(sid) in source_map]
+        cited = [source_map[_norm_sid(sid)] for sid in source_ids if _norm_sid(sid) in source_map]
         if source_ids and not cited:
             local.append("source_ids 在材料画像中都不存在")
         for source in cited:
             if source.get("fetch_status") == "failed":
                 local.append(f"来源 {source.get('id')} 抓取失败，不能作为依据")
+            # 时效四件套（2026-12-15）：已失效/废止材料不得作现行依据
+            if str(source.get("validity_status") or "").strip() == "已失效或废止":
+                local.append(
+                    f"来源 {source.get('id')} 已失效或废止：不得作现行依据"
+                    "（须改用替代文件，或明确标注「已废止」及替代文号）")
 
         claim_jurisdiction = str(claim.get("jurisdiction") or "").strip()
         if not claim_jurisdiction and cited:
@@ -489,27 +500,25 @@ def verify(claims: List[Dict[str, Any]], sources: List[Dict[str, Any]],
     return {"verdict": "pass" if not issues else "fail", "issues": issues, "items": item_results}
 
 
-def _renderer_evidence_items(sources: List[Dict[str, Any]], answer: str) -> List[Dict[str, str]]:
-    """复刻渲染器 renumber_citations 之后的 (id, url) 集合（trust_digest 口径）。
+def _renderer_evidence_items(sources: List[Dict[str, Any]], answer: str = "") -> List[Dict[str, str]]:
+    """按内核 1.0.7（rev4）口径准备证据项：**不做角标重排**。
 
-    渲染器：材料 id = 合并产物「编号」；被引编号按答案首现顺序重排为 1..N，
-    未引用材料按原顺序顺延。两侧顺序都来自同一份合并产物，天然对齐。
+    渲染侧 `render_trace_html` 在重排前采集 `article_id = src.id`
+    （= 合并产物「编号」/材料原始编号，见 `source_from_article`），rev4 的
+    `trust_digest.evidence_digest` 优先用 `url:`，无链接时回落 `id:<article_id>`。
+    业务侧必须传同一个「原始编号」——不能传本函数过去自己算出的重排序号，
+    更不能传报告角标号，否则无链接材料会恒 stale。
     """
-    cited: List[str] = []
-    for m in re.finditer(r"\[(\d+)\]", answer or ""):
-        if m.group(1) not in cited:
-            cited.append(m.group(1))
-    mapping = {old: str(i + 1) for i, old in enumerate(cited)}
-    next_id = len(mapping)
     items: List[Dict[str, str]] = []
-    for idx, s in enumerate(sources, start=1):
-        no = str(s.get("article_no") or "").strip() or str(idx)
-        if no in mapping:
-            key = mapping[no]
-        else:
-            next_id += 1
-            key = str(next_id)
-        items.append({"id": key, "url": s.get("url") or ""})
+    for src in sources:
+        # 稳定身份优先真实文章Id；缺失时回落材料原始编号（与 rev6 渲染侧 fallback 一致）
+        article_id = str(src.get("article_id") or src.get("文章Id") or "").strip()
+        display_id = str(src.get("article_no") or src.get("id") or "").strip()
+        items.append({
+            "article_id": article_id or display_id,
+            "id": display_id,
+            "url": str(src.get("url") or "").strip(),
+        })
     return items
 
 

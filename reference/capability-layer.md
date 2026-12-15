@@ -52,14 +52,14 @@ Agent 也可以手写 profile，再用 `--input` 校验；但 `jurisdiction` 和
 python3 {baseDir}/scripts/source_cards.py \
   --input ./runs/20261120-B01-1/tax_merged.json \
   --profile ./runs/20261120-B01-1/tax_question_profile.json \
-  --out ./runs/20261120-B01-1 --output tax_source_cards.json
+  --run ./runs/20261120-B01-1 --output tax_source_cards.json
 ```
 
 每篇材料变成：
 
 ```json
 {
-  "id": "s1",
+  "id": "1",
   "title": "财政部 税务总局关于增值税小规模纳税人减免增值税政策的公告",
   "issuer": "财政部 税务总局",
   "jurisdiction": "全国",
@@ -109,7 +109,7 @@ python3 {baseDir}/scripts/source_cards.py \
   "id": "c1",
   "type": "direct",
   "text": "2026年增值税小规模纳税人月销售额10万元以下（含本数）免征增值税",
-  "source_ids": ["s1"],
+  "source_ids": ["1"],
   "jurisdiction": "全国",
   "tax_types": ["增值税"],
   "quote": "对月销售额10万元以下（含本数）的增值税小规模纳税人，免征增值税。",
@@ -166,7 +166,7 @@ python3 {baseDir}/scripts/verify_claims.py \
   --sources ./runs/20261120-B01-1/tax_source_cards.json \
   --profile ./runs/20261120-B01-1/tax_question_profile.json \
   --answer ./runs/20261120-B01-1/tax_answer.txt \
-  --out ./runs/20261120-B01-1 --output tax_verify.json
+  --run ./runs/20261120-B01-1 --output tax_verify.json
 ```
 
 检查的是通用不变量，不是具体错题：
