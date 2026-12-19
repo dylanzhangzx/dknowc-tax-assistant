@@ -1,6 +1,6 @@
-# 深知税务助手（skills.sh Public 版）
+# 深知税务助手
 
-> 版本 v1.0.11（2026-12-15，内核 1.0.7）｜中国大陆税务领域的可信政策检索与问答 Skill
+> 版本 v1.0.12（2026-12-18，内核 1.0.8）｜中国大陆税务领域的可信政策检索与问答 Skill
 
 **入口**：`SKILL.md`（路由与底线规则）→ 按需读 `reference/` 下各文档。
 
@@ -39,7 +39,6 @@ scripts/
   path_guard.py          读写路径守卫（输入可读任意处，输出拒绝 Skill 目录）
   render_trace_html.py / build_report_input.py / trust_digest.py /
   run_paths.py / chart_embed.py   渲染内核（上游「溯源核验报告生成器」整体继承，不改内核）
-  check_release.py       发布检查（Key/手机号/包外引用/非运行资产门禁）
   check_answer.py        措辞检查（税务版）
   merge_search_results.py / render_trace_html.py / deliver_outputs.py
   initialize.py / api_key.py / attribution.py / register_key.mjs

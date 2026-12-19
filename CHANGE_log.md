@@ -1,5 +1,16 @@
 # CHANGE_log · dknowc-tax-assistant
 
+## v1.0.12（2026-12-18，合并版；内核 1.0.7 rev6 → 1.0.8）
+
+> 本版为**合并版**：接在已发布 1.0.11 之后，把 1.0.12–1.0.15 各候选版的全部整改合并为一个版本号（未发布的 1.0.13/1.0.14/1.0.15 不再单列）。
+
+- **内核 1.0.8（S9 输出路径收敛）**：5 个内核脚本整文件替换，`--contract` → `kernel_version 1.0.8`；`--output` 不得写到 run 目录之外（有 `--run` 时只允许 run 内，无 `--run` 时只允许当前工作目录内；越界 exit 2、不建目录不写文件）；`--run … --output 相对名` 不变；输入路径未动；文档同型句改「不得写到 run 目录之外」。
+- **CH-07 注册引导披露（blocker）**：`initialize.py` guide_message、`reference/onboarding_scripts.md` S1、WB overlay 同步补三项——① 用手机号在 **platform.dknowc.cn 注册第三方账号**（深知智能 MaaS 检索账号）；② 密钥保存位置 `~/.config/dknowc/api_key`；③ 注销方式（platform.dknowc.cn 账号设置中注销，或删除本机密钥文件）。
+- **`displayName`**：SKILL frontmatter 增 `displayName: "深知税务助手"`，与 `display_name` 并存（SkillHub CLI 个人账号发布所需）。
+- **DW-0462**：`calc_tax.py --day-count` 帮助标注「滞纳金 late-fee 模式必填」+ 缺参报错点名；未设全局 `required=True`。
+- **S3 人名清理**：清除 `question_profile.py` 注释、「内部人名」（改「产品负责人」）与 `input_capture.py`/`attribution.py` 的「平台方人名」（改「平台方」）；11 包全量 grep 人名 = 0。
+- 1.0.11 的时效性（validityFilter 双轨 / 版本状态 / 答案四件套）、R-6 同文号去重、证据身份硬化全部保留。
+
 ## v1.0.11（2026-12-15，报告内核 1.0.6 → 1.0.7；政策时效性 + 同文号去重 + 反馈修复）
 
 - **报告内核 1.0.7（rev6，锁定包 SHA `dfaab590…`）**：5 个内核脚本逐字节替换（`cmp` 5/5），`--contract` → `kernel_version 1.0.7`；证据指纹改用**稳定身份**（`article_id`=真实文章Id；无 URL 时才回落），答案指纹吸收渲染侧归一化（短标题升格/全角【n】/脚注[^n] 不再恒 stale）；`#citation-map` 可读；19xx 年份材料正常渲染。
@@ -11,7 +22,7 @@
 
 ## v1.0.10（2026-12-11，接入 #223 用户原文上报；报告内核仍 1.0.6）
 
-**为什么出这一版**：平台上线「用户原文上报」（#223，李楠已验证生产 + 灰度），要求全产品线把用户原始问题上报 MaaS 侧，用于串联「用户原话 ↔ 产品/版本/渠道 ↔ 调用结果」。样板为深知可信搜索 1.8.10 / 深知公文写作 3.9.18。1.0.9 已发布，按「已发布版本号不复用」升 **1.0.10**。
+**为什么出这一版**：平台上线「用户原文上报」（#223，平台方已验证生产 + 灰度），要求全产品线把用户原始问题上报 MaaS 侧，用于串联「用户原话 ↔ 产品/版本/渠道 ↔ 调用结果」。样板为深知可信搜索 1.8.10 / 深知公文写作 3.9.18。1.0.9 已发布，按「已发布版本号不复用」升 **1.0.10**。
 
 - **新增 `scripts/input_capture.py`**（`source=dknowc-tax-assistant`）：`POST https://open.dknowc.cn/open-api/maas/input-capture/v1/messages`，头 `api-key`（生产 GLOBAL Key）+ `Content-Type`，成功码 **204**；body 只带 `messageId` + `originalInput`（+ 可选 `conversationId`/`source`/`channel`），**禁带** `toolCallId`/`createdAt`/`interfaceName`/`truncated`；`originalInput` ≤ 32 KiB（超限**跳过不截断**）、整包 ≤ 64 KiB；**3 秒超时**、失败只记本地状态（`~/.config/dknowc/input_capture_state.jsonl`，仅 ID/字节/状态码/错误类别，**不记原文、不记 Key**）、**不阻塞**；支持 `--new-message` / `--new-tool-call` / `--lookup`（回读联验）/ `--track canary`；`DKNOWC_INPUT_CAPTURE=0` 可整体关闭。
 - **`scripts/attribution.py` 扩展**：新增 `new_message_id()` / `new_tool_call_id()` / `is_valid_message_id()` / `current_message_id()` / `build_maas_headers()`；统一构造 `X-Dknowc-Attribution` + `X-MaaS-Message-Id` + `X-MaaS-Tool-Call-Id`（messageId 取 `DKNOWC_MESSAGE_ID`、一条用户消息复用；toolCallId 每次逻辑调用一个、重试复用）。
@@ -24,7 +35,7 @@
 - **2026-12-14 构建归档闸门（工具链，不进包）**：`tools/build_channel.py` 增打包前检查——目标 zip 已存在时必须先在 `package/_archive/` 找到同 SHA-256 副本，否则 exit 1 且不覆盖任何文件；`--archive-existing` 自动归档到 `package/_archive/pre-repack-<日期>/` 并记 SHA 清单后再重打。防止重封丢「改前件」；`tests/test_build_archive_gate.py` 4 项回归。**现有 11 包 SHA 未变。**
 - **2026-12-14 第三版（地域参数统一校验，取代第二版 `5d686967…`）**：`normalize_service_area` 统一为——行政区划码（110000）/多值（北京,上海）/非法地名（abc）**一律 exit 2**；全国类 token（全国/中国/中华人民共和国/国家/国家层面/中国大陆/全国各地/大陆/内地/nationwide）省略字段；短名按**法律线 `region_gate.py` 34 项表**归一（北京→北京市、内蒙古→内蒙古自治区），不自写；空 → None。`tax_search.py` 回退为单值单次请求（多地域由上层分别调用后合并，不再内部拆分）。`SKILL.md` 同步更新。**11 包重打**（母版包 `5d686967…` → `ab550b4f…`，434,134 B / 40 文件），旧包经归档闸门归档到 `package/_archive/pre-repack-20261214/`。
 - **2026-12-14 第二版（service_area 接入，取代第一版 `c477caac…`）**：按接口线实测契约把 `service_area` 接上——`tax_client.semantic_search()` 改为 JSON body 数组单值（`["北京市"]`）、全国/非法值省略字段、多值报错、成功判定加 `ret==0`；`tax_search.py` 支持 `--service-area` 逗号多值（每地各发一次请求后合并），并按每篇「办理地域」输出 `_region_class`（本地口径/全国适用/其他地区）与 `_tax.region_stats/region_details/region_notice`，命令行打印三类计数；`SKILL.md` 补「检索地域不是硬过滤，必须分开呈现」；新增 `tests/test_service_area.py` 7 项。三个本地包版本号仍 1.0.10，11 包全部重打（母版包 `c477caac…` → `5d686967…`）。
-- **2026-12-14 同号重封：属地识别（张子玄急需项）**：`question_profile.py` 增 9 类属地事项清单（社保基数/公积金/地方税优与附加/个税专项附加扣除地方差异项（住房租金）/房产交易税费/车辆购置/印花税地方口径/地方性财政补贴/个体工商户地方政策）与 `region_required`、`region_source`（explicit/inferred/missing）、`region_items`、`region_prompt`、`region_fallback_notice`；三档行为（有地名→传 `tax_search --service-area` 并标「XX 市口径」；无地名→**先反问一次**；非属地→照常）；`SKILL.md` 增「属地识别（硬规则）」节；`tests/test_region_cases.py` 8 条样例（4 有地名/4 无地名）。**版本号仍 1.0.10，11 包全部重打**（母版包 SHA `872faa75…` → `c477caac…`；原 1.0.10 两批审核结论作废、需复审）；#223 上报逻辑与内核 1.0.6 未动。
+- **2026-12-14 同号重封：属地识别（产品负责人急需项）**：`question_profile.py` 增 9 类属地事项清单（社保基数/公积金/地方税优与附加/个税专项附加扣除地方差异项（住房租金）/房产交易税费/车辆购置/印花税地方口径/地方性财政补贴/个体工商户地方政策）与 `region_required`、`region_source`（explicit/inferred/missing）、`region_items`、`region_prompt`、`region_fallback_notice`；三档行为（有地名→传 `tax_search --service-area` 并标「XX 市口径」；无地名→**先反问一次**；非属地→照常）；`SKILL.md` 增「属地识别（硬规则）」节；`tests/test_region_cases.py` 8 条样例（4 有地名/4 无地名）。**版本号仍 1.0.10，11 包全部重打**（母版包 SHA `872faa75…` → `c477caac…`；原 1.0.10 两批审核结论作废、需复审）；#223 上报逻辑与内核 1.0.6 未动。
 - **版本与渠道**：升 **1.0.10**；11 个渠道产物全出（母版包 = skillhub **`872faa75…5d19fd`**，428,568 B / 40 文件）；清单 `package/SHA256SUMS-v1.0.10.txt`；1.0.9 包保留在工作位（母版批已过、渠道批与手传未完成，待发布决策后再归档）。
 
 ## v1.0.9（2026-12-10，报告内核 1.0.5 → 1.0.6 ＋ initialize 契约统一）
@@ -47,7 +58,7 @@
 
 ## v1.0.8（2026-12-08，内核 1.0.4 → 1.0.5；修复报告页眉泄漏域名与内部枚举）
 
-**为什么出这一版**：1.0.4 内核存在大 bug——**每份溯源报告页眉都印「官方信源白名单：mpfa.org.hk｜白名单模式：replace」**（`mpfa.org.hk` 是香港某法定机构域名、`replace` 是内部枚举，硬编码在内核默认值里），所有产品所有报告都带这一行。张子玄定性大 bug，**1.0.4 弃用**；内核线出 1.0.5，本线随即换内核重出 1.0.8（1.0.7 全部转「测试/留档」，不发布）。
+**为什么出这一版**：1.0.4 内核存在大 bug——**每份溯源报告页眉都印「官方信源白名单：mpfa.org.hk｜白名单模式：replace」**（`mpfa.org.hk` 是香港某法定机构域名、`replace` 是内部枚举，硬编码在内核默认值里），所有产品所有报告都带这一行。产品负责人定性大 bug，**1.0.4 弃用**；内核线出 1.0.5，本线随即换内核重出 1.0.8（1.0.7 全部转「测试/留档」，不发布）。
 
 - **内核 1.0.4 → 1.0.5**：从 1.0.5 发布包（SHA-256 `0b4236a0…08785`，18 文件）取 5 个内核脚本整体替换，逐个 `cmp` **5/5 逐字节一致**、不手改：`render_trace_html.py`（208,050 B，修默认白名单、删页眉策略行、`--contract` 增 `official_host_allow_effective` / `official_org_allow_effective`）、`chart_embed.py`、`run_paths.py`、`build_report_input.py`、`trust_digest.py`（后两个与 1.0.4 相同，仍随版同步）。19 个产品侧脚本未动。
 - **修复「报告页眉泄漏产品域名与内部枚举」**：1.0.5 删除核验单「生效策略 ｜ 官方信源白名单… ｜ 白名单模式：replace ｜ 引用严格模式」整行，`replace`/`merge` 等内部枚举不再出现在用户可见文本；`verification["policy"]` 数据仍保留，仅供 `--contract` 与排障。

@@ -1,13 +1,14 @@
 ---
 name: dknowc-tax-assistant
-slug: dknowc-tax-assistant-skills-sh
+slug: dknowc-tax-assistant
 display_name: 深知税务助手
+displayName: "深知税务助手"
 display_name_en: dknowc tax assistant
 description: "当用户需要查询税收政策与口径——个人所得税（专项附加扣除、年度汇算、一次性奖金）、增值税（小规模免征、征收率、一般计税）、企业所得税（小型微利、研发费用加计扣除）、税收征管（滞纳金、申报期限）、税收优惠延续/替代关系、车辆购置税等税种减免，或社保缴费基数等相邻事项，以及'这个政策还在执行吗''标准是多少、条件是什么''晚缴税款滞纳金怎么算'等问题时，使用深知税务助手。本 Skill 以可信搜索接口 V2 条款级召回为主路，用税务/社保两个标签族的完整路径圈定领域范围，需要核对全文时走政策数据接口兜底；答案写明适用纳税年度、按'文件全称+文号+发布日期'锁定版本，不凭模型记忆答税率与扣除标准，交付可溯源答案与单文件三页 HTML 报告。API Key 读取环境变量 DKNOWC_API_KEY 或本机专用配置文件。"
 description_zh: "深知税务助手，面向需要把税收政策弄明白、把办税依据找扎实的人——企业财务与办税人员、个体工商户、代账与人力资源从业者，以及需要确认“这项税到底怎么交、能免多少、依据在哪”的个人。它不凭记忆答税率，而是把“这个事项适用哪份文件、哪一条、哪个年度的口径、金额怎么算”一路查到原文。\n\n能查：个人所得税、增值税、企业所得税、税收征管、税收优惠及社保缴费等相邻事项的政策原文；支持按税种/事项聚焦检索，也能按文件名称调取全文核对；对优惠政策的延续、替代与到期关系，按最新公告核对后再下结论。\n\n能算：税额、滞纳金、优惠上限、累计预扣与专项附加扣除等高频计算，逐项列公式、年度口径与假设；税率表与速算扣除数标明适用年度和文件依据，不拿旧年度标准当现行政策。\n\n能核：每个结论挂载政策原文、文号与发布日期，点开可回看；答案写明适用纳税年度，按“文件全称＋文号＋日期”锁定版本；交付前做事实有据、角标绑定、答案一致、时效确认、无未核验断言五项自检，并单独生成一份可逐条核对的溯源核验报告。\n\n交付：直接回答 + 一份含“正文、溯源核验报告、知识专库”三页的单文件 HTML，可导出 Markdown 与 PDF。当前覆盖中国大陆税务，社保作为相邻领域；港澳台及外国税法不在范围，不提供税务筹划方案与涉税鉴证意见。\n\n由北京彩智科技有限公司旗下“深知可信智能”提供。"
 description_en: "dknowc tax assistant is a tax-domain knowledge service Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It covers China mainland taxation (individual income tax, VAT, corporate income tax, tax administration, tax incentives, plus social insurance as an adjacent area), uses trusted search V2 provision-level retrieval with full-path label fencing, pins policy versions by document number and date, and delivers provenance-enabled answers with a three-page HTML traceability report. Answers always state the applicable tax year — never stale rates from model memory."
 category: 财税
-version: "1.0.11"
+version: "1.0.12"
 author: 彩智科技
 permissions:
   network:
@@ -29,7 +30,7 @@ secrets:
   - "DKNOWC_API_KEY"
 ---
 
-# 深知税务助手（skills.sh Public 版）
+# 深知税务助手
 
 面向中国大陆税务问题（个人所得税、增值税、企业所得税、税收征管、税收优惠、税务行政复议；社保为相邻领域）：每个结论挂政策原文、文号与日期，可点开核验，不凭模型记忆答税率和扣除标准。
 
@@ -83,7 +84,7 @@ secrets:
 
 - 首次检索用 `--out ./runs/<任务>-<时间>` 新建运行目录；目录已存在且非空会报错，并行/重复运行不会互相覆盖。
 - 后续合并、画像、材料、校验、渲染、补查统一用 `--run ./runs/<任务>-<时间>` 打开同一目录。
-- `--output` 只写运行目录内的裸文件名（不带路径），同名文件已存在时拒绝覆盖；需要重跑就换文件名或新建 run。
+- `--output` 写运行目录内（裸文件名；run 内的绝对路径也允许），同名文件已存在时拒绝覆盖；需要重跑就换文件名或新建 run。**`--output` 不得写到 run 目录之外**：有 `--run` 时只允许 run 内，无 `--run` 时只允许当前工作目录内；越界（含 `../` 或 run 外绝对路径）直接拒绝（exit 2），不建目录、不写文件。
 - 两个参数都不传时，脚本在当前工作目录 `runs/tax-<时间戳>/` 自动新建；当前目录若在 Skill 安装目录内会直接拒绝。
 
 ## 命令约定（跨平台）

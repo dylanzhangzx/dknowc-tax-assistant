@@ -272,7 +272,7 @@ def main() -> None:
                         help="输入 JSON（可多次传入，每路一个；相对路径按 --run 运行目录、其次当前工作目录解析）")
     parser.add_argument("--search-key", action="append", help="对应 --input 路次的搜索条件分组标签（可多次，缺省自动）")
     parser.add_argument("--run", help="运行目录（会话工作区）；合并产物写进该目录")
-    parser.add_argument("--output", "-o", help="输出文件名（配合 --run）或显式输出路径（不得指向 Skill 安装目录）")
+    parser.add_argument("--output", "-o", help="输出文件名（配合 --run）或显式输出路径（不得指向 run 目录之外，含 Skill 安装目录）")
     args = parser.parse_args()
 
     if args.search_key and len(args.search_key) != len(args.input):
@@ -597,7 +597,7 @@ def main() -> None:
             if not args.output:
                 raise ValueError(
                     "未提供输出位置：请用 --run 指定运行目录（+ --output 文件名），"
-                    "或用 --output 传显式输出路径（不得指向 Skill 安装目录）"
+                    "或用 --output 传显式输出路径（不得指向 run 目录之外，含 Skill 安装目录）"
                 )
             out = run_dir.resolve_output_path(out_name)
     except ValueError as exc:

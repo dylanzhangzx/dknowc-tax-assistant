@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#223 原文上报（input-capture v1）客户端 —— 把用户原始问题留存在 MaaS 侧。
 
-契约（2026-12-11 平台方李楠定稿，本文件严格按此实现；与「深知可信搜索」「深知公文写作」同契约）：
+契约（2026-12-11 平台方平台方定稿，本文件严格按此实现；与「深知可信搜索」「深知公文写作」同契约）：
 
 - 生产上报：`POST https://open.dknowc.cn/open-api/maas/input-capture/v1/messages`
 - 回读：    `GET  https://open.dknowc.cn/open-api/maas/input-capture/v1/messages/lookup?messageId=…`
@@ -83,7 +83,7 @@ def resolve_key() -> tuple[str, str]:
         value = (os.environ.get(env_name) or "").strip()
         if value:
             return value, env_name
-    # 生产账户级 GLOBAL Key：本机专用文件 ~/.config/dknowc/api_key（2026-12-11 李楠确认可用；
+    # 生产账户级 GLOBAL Key：本机专用文件 ~/.config/dknowc/api_key（2026-12-11 平台方确认可用；
     # gateway_key 属搜索网关 X-User-Key 体系，对本接口 401，只作最后兜底）。
     try:
         value = (Path.home() / ".config" / "dknowc" / "api_key").read_text(

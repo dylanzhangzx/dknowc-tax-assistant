@@ -93,7 +93,7 @@ def build_result(args: argparse.Namespace) -> Dict[str, Any]:
         raise ValueError("无法判断计算模式：请显式传 --mode")
     if mode == "late-fee":
         if not (args.start and args.end and args.day_count):
-            raise ValueError("late-fee 需要 --start/--end/--day-count")
+            raise ValueError("late-fee 模式必须同时传 --start/--end/--day-count（--day-count 为必填）")
         if args.principal is None:
             raise ValueError("late-fee 需要 --principal")
         daily_rate = args.daily_rate if args.daily_rate is not None else Decimal("0.0005")
@@ -156,7 +156,7 @@ def main() -> int:
     parser.add_argument("--start", type=parse_date, help="起始日 YYYY-MM-DD（滞纳金）")
     parser.add_argument("--end", type=parse_date, help="截止日 YYYY-MM-DD（滞纳金）")
     parser.add_argument("--day-count", choices=("include-end", "exclude-end"),
-                        help="include-end=含首尾；exclude-end=算头不算尾")
+                        help="include-end=含首尾；exclude-end=算头不算尾（**滞纳金 late-fee 模式必填**）")
     parser.add_argument("--principal", type=parse_decimal, help="欠缴税款本金")
     parser.add_argument("--daily-rate", type=parse_rate,
                         help="日滞纳金率，默认 0.05%%")
