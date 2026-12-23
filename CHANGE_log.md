@@ -1,5 +1,16 @@
 # CHANGE_log · dknowc-tax-assistant
 
+## v1.0.13（2026-12-23，内核 1.0.8 → 1.0.9 rev2；反馈快修）
+
+- **内核 1.0.9 rev2（`f00dd71a…`）**：`render_trace_html.py` 整文件替换为 1.0.9 版（含等价的自检证据编号越界修复）；其余 4 内核脚本 1.0.8=1.0.9 未动；`--contract` → `kernel_version 1.0.9`。
+
+- **隐私硬拦截（P0）**：`check_answer.py` 移植法律助手 `scan_privacy`（18 位身份证号 / 11 位手机号；脱敏放行、金额/编号上下文排除）；命中即 exit 1，**absolute_review 不能放行**。
+- **自检证据越界（P1，由内核 1.0.9 修）**：`render_trace_html.has_checkable_element` 给 valid_ids 时，证据中只要出现 `[n]` 且无一命中本次材料 → 直接判证据不足（不再被同串「第X条」等要素绕过）；`[9999] 人工不存在材料 第一条` 现被拦。
+- **全年一次性奖金（P1）**：`calc_tax.py --mode bonus --bonus <金额>`：奖金÷12 套月度税率表 7 档 + 速算扣除 + 应纳税额 + 6 个临界点预警（36,000→1080；36,001→3390.10，多 1 元多 2,310.10）；`--bonus` 也可自动推断为 bonus 模式。
+- **2026 新规召回残留（P1）**：`tax_search.title_score` 剥部委前缀（财政部/税务总局/…）→ 带前缀全称 `--file` 可用；`tax_search` 默认按标题调 `policy-filter` 补 `validityStatus`（`_tax.validity_enrich`；`--no-validity-enrich` 可关；含「财政部税务总局」无空格标题变体重试）。
+- **merge 丢长段（P1）**：`merge_search_results` 段内超集去重加「额外部分≤40 字且无句末标点」标题前置条件；否则弃短留长（与可信搜索同修法）。
+- 新增 `tests/test_quickfix_013.py`（13 项）：合计 136 项测试。
+
 ## v1.0.12（2026-12-18，合并版；内核 1.0.7 rev6 → 1.0.8）
 
 > 本版为**合并版**：接在已发布 1.0.11 之后，把 1.0.12–1.0.15 各候选版的全部整改合并为一个版本号（未发布的 1.0.13/1.0.14/1.0.15 不再单列）。

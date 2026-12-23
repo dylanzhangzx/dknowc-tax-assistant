@@ -8,7 +8,7 @@ description: "当用户需要查询税收政策与口径——个人所得税（
 description_zh: "深知税务助手，面向需要把税收政策弄明白、把办税依据找扎实的人——企业财务与办税人员、个体工商户、代账与人力资源从业者，以及需要确认“这项税到底怎么交、能免多少、依据在哪”的个人。它不凭记忆答税率，而是把“这个事项适用哪份文件、哪一条、哪个年度的口径、金额怎么算”一路查到原文。\n\n能查：个人所得税、增值税、企业所得税、税收征管、税收优惠及社保缴费等相邻事项的政策原文；支持按税种/事项聚焦检索，也能按文件名称调取全文核对；对优惠政策的延续、替代与到期关系，按最新公告核对后再下结论。\n\n能算：税额、滞纳金、优惠上限、累计预扣与专项附加扣除等高频计算，逐项列公式、年度口径与假设；税率表与速算扣除数标明适用年度和文件依据，不拿旧年度标准当现行政策。\n\n能核：每个结论挂载政策原文、文号与发布日期，点开可回看；答案写明适用纳税年度，按“文件全称＋文号＋日期”锁定版本；交付前做事实有据、角标绑定、答案一致、时效确认、无未核验断言五项自检，并单独生成一份可逐条核对的溯源核验报告。\n\n交付：直接回答 + 一份含“正文、溯源核验报告、知识专库”三页的单文件 HTML，可导出 Markdown 与 PDF。当前覆盖中国大陆税务，社保作为相邻领域；港澳台及外国税法不在范围，不提供税务筹划方案与涉税鉴证意见。\n\n由北京彩智科技有限公司旗下“深知可信智能”提供。"
 description_en: "dknowc tax assistant is a tax-domain knowledge service Skill provided by dknowc Trusted Intelligence under Beijing Caizhi Technology Co., Ltd. It covers China mainland taxation (individual income tax, VAT, corporate income tax, tax administration, tax incentives, plus social insurance as an adjacent area), uses trusted search V2 provision-level retrieval with full-path label fencing, pins policy versions by document number and date, and delivers provenance-enabled answers with a three-page HTML traceability report. Answers always state the applicable tax year — never stale rates from model memory."
 category: 财税
-version: "1.0.12"
+version: "1.0.13"
 author: 彩智科技
 permissions:
   network:
@@ -60,6 +60,9 @@ secrets:
    - `现行有效` → 正常引用；
    - 查不到时效 → 结论标注「时效待核验」，不得省略。
    - 检索查询含「现行 / 最新 / 还有效」时，`tax_search.py` 会自动开服务端时效过滤（`validityFilter: true`）；其余查询靠材料 `版本状态` + 本条兜底。
+   - **`validityStatus` 补查（2026-12-23）**：V2 不返回该字段时，`tax_search.py` 默认按标题调 `policy-filter` 补「版本状态」（`_tax.validity_enrich` 可看补查数）；可用 `--no-validity-enrich` 关闭。仍补不到 → 时效待核验。
+4.2.1 **隐私硬拦截（2026-12-23）**：答案中不得出现未脱敏的 18 位身份证号 / 11 位手机号。`check_answer.py` 命中即 **exit 1，`absolute_review` 不能放行**；先脱敏（手机号「前3位+****+后4位」、身份证前6位+****）或删除。
+4.2.2 **全年一次性奖金**：用 `calc_tax.py --mode bonus --bonus <金额>` 算（奖金÷12 套月度税率表 7 档 + 速算扣除 + 临界点预警）；把返回的 `tax/formula` 写回，`warning` 非空时必须在答案提示临界点（如 36,000→36,001 多缴 2,310.10 元）。
 4.1 **库内不足才联网，外部材料必须标注**：库内无结果、核心事实（政策依据/适用条件/关键数字/时效）无直接支撑、或方向不一致时，按 `reference/websearch-fallback.md` 三阶段降级（阶段二 `--search-channel webSearch`；阶段三宿主 WebSearch → `websearch_convert.py` → merge → 同一份报告）。外部材料内部标 `非官方来源=true`（含义：非深知库内材料，不等于网站不官方）、`数据权威性=非权威`。**来源等级（对齐内核 1.0.2）**：官方信源（gov 域名/官方机构名，`is_official_external` 自动判定）可作正文依据，徽标「公开网络·官方」，不作问题；其余外部材料徽标「非官方来源」；正文依据**全部为第三方信源**时报告出提醒。正文页提示条由渲染器自动加（"本页部分材料来自公开网络第三方信源…"）。用户可见处不出现"阶段一/二/三""可信联网""宿主 WebSearch"等内部词。
 4.2 **交付前两轨验收，不合格不出报告**：所有要交付报告的任务（不论几条结论、有无计算/否定/外部材料）都必须按 `reference/capability-layer.md` 落 `question_profile → source_cards → claims → verify` 四个 JSON；`verify_claims.py` 的 `verdict` 非 `pass` 不得生成最终报告。**渲染器两轨门禁**：结构核验（脚本：角标全绑、每条正文依据有可展开摘录、核验记录指纹有效）∧ AI 验收（Agent 五项自检）任一轨不过，`render_trace_html.py` 直接退出**不生成报告**——未通过时应该解决问题，而不是输出问题报告。交付物只有"已核验"一种形态。
 4.3 **AI 验收必须五项齐全、且每项带可回查证据**：按 `reference/answer-and-report.md` 的结构化 selfCheck 写 `tax_selfcheck.json`——每项 `{"verdict":"pass|fail|pending","basis":"…","evidence":["[1] 《文件》第X条 / 文号 / 日期"]}`。

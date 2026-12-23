@@ -87,25 +87,60 @@ def norm_title(text: str) -> str:
     return re.sub(r"[\s《》()（）\[\]【】·—\-]", "", text or "")
 
 
+_AGENCY_PREFIXES = (
+    "财政部", "国家税务总局", "国务院", "海关总署", "国家发展和改革委员会",
+    "国家发展改革委", "工业和信息化部", "人力资源社会保障部", "住房城乡建设部",
+    "商务部", "税务总局", "国家市场监督管理总局",
+)
+
+
+def strip_agency_prefix(normalized: str) -> str:
+    """去掉规范化标题前的部委前缀（如「财政部税务总局」），用于标题匹配。"""
+    text = normalized or ""
+    changed = True
+    while changed:
+        changed = False
+        for word in _AGENCY_PREFIXES:
+            if text.startswith(word) and len(text) > len(word):
+                text = text[len(word):]
+                changed = True
+                break
+    return text
+
+
 def title_score(title: str, target: str) -> int:
-    """标题与查询名的匹配度：完全一致 10；前缀 8；包含 5；不含 0。"""
+    """标题与查询名的匹配度：完全一致 10；前缀 8；包含 5；不含 0。
+
+    2026-12-23：查询名常带「财政部 税务总局」等部委前缀，而库内 title 不带；
+    两侧都归一化去部委前缀后再比，避免「带前缀全称被标题规则拒绝」。
+    """
     t = norm_title(title)
     if not t:
         return 0
     bases = [target]
     if target.startswith("中华人民共和国"):
         bases.append(target[len("中华人民共和国"):])
-    best = 0
+    target_bases: List[str] = []
     for base in bases:
         b = norm_title(base)
-        if not b:
-            continue
-        if t == b:
-            best = max(best, 10)
-        elif t.startswith(b):
-            best = max(best, 8)
-        elif b in t:
-            best = max(best, 5)
+        if b and b not in target_bases:
+            target_bases.append(b)
+        sb = strip_agency_prefix(b)
+        if sb and sb not in target_bases:
+            target_bases.append(sb)
+    title_bases = [t]
+    st = strip_agency_prefix(t)
+    if st and st != t:
+        title_bases.append(st)
+    best = 0
+    for tb in title_bases:
+        for b in target_bases:
+            if tb == b:
+                best = max(best, 10)
+            elif tb.startswith(b):
+                best = max(best, 8)
+            elif b in tb:
+                best = max(best, 5)
     return best
 
 
@@ -135,7 +170,11 @@ def pick_copy(target: str, candidates: List[Dict[str, Any]]) -> Dict[str, Any]:
         ts = title_score(str(c.get("title") or ""), target)
         if ts == 0:
             continue
-        extra = norm_title(str(c.get("title") or "")).replace(norm_title(target), "")
+        title_norm = norm_title(str(c.get("title") or ""))
+        extra = title_norm.replace(norm_title(target), "")
+        if extra == title_norm:
+            # 目标带部委前缀时，也按去前缀后的标题算剩余部分
+            extra = title_norm.replace(strip_agency_prefix(norm_title(target)), "")
         if any(w in extra for w in BAD_TITLE_WORDS):
             continue
         status = str(c.get("validityStatus") or "")
@@ -270,6 +309,75 @@ def build_semantic_articles(body: Dict[str, Any], search_channel: str = "") -> L
     return articles
 
 
+def _docno_norm(value: Any) -> str:
+    return re.sub(r"[^0-9A-Za-z\u4e00-\u9fff]", "", str(value or "")).lower()
+
+
+def enrich_validity_status(articles: List[Dict[str, Any]], enabled: bool = True,
+                           max_lookups: int = 12) -> Dict[str, Any]:
+    """V2 主路不返回 validityStatus（2026-12-15 实测）→ 按标题调 policy-filter 补「版本状态」。
+
+    只对尚无版本状态的文章逐条补查；同次运行内按标题缓存；单条失败不阻塞检索。
+    取舍：标题相似度最高者，同分优先文号一致者；查不到 → 留空（答案标「时效待核验」）。
+    """
+    stats: Dict[str, Any] = {"enabled": bool(enabled), "attempted": 0, "filled": 0,
+                             "failed": 0, "uncertain": 0}
+    if not enabled:
+        return stats
+    cache: Dict[str, Optional[Dict[str, Any]]] = {}
+    for article in articles:
+        if article.get("版本状态"):
+            continue
+        if article.get("非官方来源"):
+            continue
+        title = str(article.get("文章标题") or "").strip()
+        if not title:
+            continue
+        if stats["attempted"] >= max_lookups:
+            break
+        if title in cache:
+            best = cache[title]
+        else:
+            stats["attempted"] += 1
+            # 同一标题可能因「财政部税务总局」无空格在 policy-filter 查不到 → 补空格重试一次
+            variants = [title]
+            if title.startswith("财政部税务总局"):
+                variants.append("财政部 税务总局" + title[len("财政部税务总局"):])
+            items = []
+            try:
+                for variant in variants:
+                    items = client.filter_policies(variant, limit=3)
+                    if items:
+                        break
+            except Exception:
+                stats["failed"] += 1
+                cache[title] = None
+                continue
+            best = None
+            best_score = -1
+            for it in items:
+                if not isinstance(it, dict):
+                    continue
+                ts = title_score(str(it.get("title") or ""), title)
+                if ts <= 0:
+                    continue
+                score = ts * 10
+                doc_a, doc_b = _docno_norm(article.get("文号")), _docno_norm(it.get("documentNumber"))
+                if doc_a and doc_b and doc_a == doc_b:
+                    score += 5
+                if score > best_score:
+                    best, best_score = it, score
+            cache[title] = best
+        label = validity_status_label(best.get("validityStatus") if best else "")
+        if label:
+            article["版本状态"] = label
+            article["时效状态"] = label
+            stats["filled"] += 1
+        else:
+            stats["uncertain"] += 1
+    return stats
+
+
 def output_body(query: str, ref: str, articles: List[Dict[str, Any]], tax_meta: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "tid": tax_meta.get("tid") or "",
@@ -382,6 +490,11 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         print(f"检索结果：带标签 {labels} 返回 0 条（按契约不作静默降级；如需无标签结果请另发一次检索）",
               file=sys.stderr)
     articles = build_semantic_articles(body, args.search_channel or "")
+    # 时效状态补查：V2 不返回 validityStatus 时，按标题调 policy-filter 补
+    validity_stats = {"enabled": False, "attempted": 0, "filled": 0, "failed": 0, "uncertain": 0}
+    if not args.search_channel:
+        validity_stats = enrich_validity_status(
+            articles, enabled=not getattr(args, "no_validity_enrich", False))
     for article in articles:
         article["_检索地域"] = area or "全国"
         article["_region_class"] = classify_article_region(article, [area] if area else [])
@@ -416,6 +529,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "semantic_params": ((body.get("content") or {}).get("data") or {}).get("用户问题"),
         "tag_unknown": tag_unknown,
         "label_zero": bool(body.get("_tax_label_zero")),
+        "validity_enrich": validity_stats,
     }
     return output_body(query, ref_date, articles, meta)
 
@@ -437,6 +551,8 @@ def main() -> None:
     parser.add_argument("--output", "-o", help="结果 JSON 文件名（配合 --out/--run 放进运行目录）或显式输出路径（不得指向 Skill 安装目录）")
     parser.add_argument("--json-only", action="store_true", help="仅输出 JSON")
     parser.add_argument("--timeout", type=int, default=90, help="单次请求超时秒数（默认 90）")
+    parser.add_argument("--no-validity-enrich", action="store_true",
+                        help="关闭时效状态补查（默认开：V2 无 validityStatus 时按标题调 policy-filter 补「版本状态」）")
     args = parser.parse_args()
 
     # #223 原文上报（best-effort：3 秒超时、失败只记本地状态，绝不阻塞检索）

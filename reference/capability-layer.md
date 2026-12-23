@@ -154,9 +154,13 @@ python3 {baseDir}/scripts/calc_tax.py --mode tax-inclusive --amount 103000 --rat
 
 # 减免额
 python3 {baseDir}/scripts/calc_tax.py --mode reduction --tax 10000 --reduction 50%
+
+# 全年一次性奖金单独计税（奖金÷12 套月度税率表 7 档 + 速算扣除 + 临界点预警）
+python3 {baseDir}/scripts/calc_tax.py --mode bonus --bonus 36000
 ```
 
-日期天数与利息仍可用 `calc_period.py`；税额、滞纳金、价税分离、减免额一律走 `calc_tax.py`，不心算。
+日期天数与利息仍可用 `calc_period.py`；税额、滞纳金、价税分离、减免额、全年一次性奖金一律走 `calc_tax.py`，不心算。
+`--mode bonus` 输出 `rate/quick_deduction/tax/formula/warning/critical_points`；临界点 36,000→36,001 多缴 2,310.10 元，须把 `warning` 写进答案。
 
 ## 5. 通用校验
 
