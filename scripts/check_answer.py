@@ -20,6 +20,7 @@ absolute_review 中按行号逐条说明理由。
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
@@ -196,6 +197,8 @@ def covered(item: Dict[str, str], review: object) -> bool:
 
 
 def main() -> int:
+    ensure_utf8_stdio()
+
     parser = argparse.ArgumentParser(description="检查答案中的无条件结论与未注明的事实假设（税务版）")
     parser.add_argument("--answer", required=True, help="答案 Markdown/TXT 文件")
     parser.add_argument("--selfcheck", help="tax_selfcheck.json（含 absolute_review）")

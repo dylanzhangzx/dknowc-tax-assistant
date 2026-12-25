@@ -27,6 +27,7 @@ merge_search_results.py，最终进入正文角标与溯源核验报告。
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import hashlib
@@ -38,6 +39,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 import run_dir
+import web_clean
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 # 仅作只读兼容：旧产物可能还在 Skill 内的历史结果目录。
@@ -128,7 +130,7 @@ def _clean_text(raw: str) -> str:
         if re.sub(r"[\s\-—_|·:：,，。.!！?？]+", "", line) in BOILERPLATE_PATTERNS:
             continue
         kept.append(line)
-    return "\n".join(kept)
+    return web_clean.clean_web_text("\n".join(kept))
 
 
 def _split_long(text: str, limit: int) -> list:
@@ -216,11 +218,15 @@ def _make_article(url: str, item: dict, group: str, max_chars: int) -> dict:
     content = item.get("content") or ""
     paragraphs, truncated = _segments(content, max_chars)
     host = _hostname(url)
-    return {
+    article = {
         "文章Id": "ws-" + hashlib.sha1(url.encode("utf-8")).hexdigest()[:12],
         "文章类型": ARTICLE_TYPE,
         "文件标签": ["外部联网"],
-        "文章标题": item.get("title") or host or content[:30],
+        "文章标题": web_clean.clean_title(
+            item.get("title") or host or content[:30],
+            data_source=str(item.get("source") or host or ""),
+            date=str(item.get("date") or ""),
+        ),
         "发布或实施机构": item.get("issuer") or "",
         "数据源": item.get("source") or host,
         "发布日期": item.get("date") or "",
@@ -233,6 +239,8 @@ def _make_article(url: str, item: dict, group: str, max_chars: int) -> dict:
         "段落": paragraphs,
         "_truncated": truncated,
     }
+    # 12366 留言答复仅参考：标 咨询答复 + 可引用=False（与 stage2 同口径）
+    return web_clean.normalize_web_article(article)
 
 
 def convert(payload, query: str = "", group: str = DEFAULT_GROUP, max_results: int = 50,
@@ -309,6 +317,8 @@ def _load(path: str, run: Path | None = None):
 
 
 def main() -> None:
+    ensure_utf8_stdio()
+
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="宿主 WebSearch 结果转换（外部联网 → 可信同构通用形态）")

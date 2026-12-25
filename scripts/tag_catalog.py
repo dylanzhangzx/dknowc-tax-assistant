@@ -15,6 +15,7 @@
 只读本地目录，不发起网络请求。
 """
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
@@ -125,6 +126,8 @@ def describe(entries: Iterable[Dict[str, Any]]) -> str:
 
 
 def main() -> None:
+    ensure_utf8_stdio()
+
     ap = argparse.ArgumentParser(description="政策分类标签目录：解析短名 / 校验接口返回标签")
     ap.add_argument("--resolve", help="按完整路径、路径后缀或叶子名解析完整路径")
     ap.add_argument("--check", help="校验 legal_search.py 输出 JSON 里所有 文件标签")

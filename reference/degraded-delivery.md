@@ -15,8 +15,8 @@
 
 ## 2. 降级顺序（固定顺序，不跳步）
 
-1. 确认凭证读取路径：环境变量 `DKNOWC_API_KEY` → 本机专用配置文件 `~/.config/dknowc/api_key`（或 `DKNOWC_CONFIG_DIR` 指定目录）。只读不改 shell 配置。
-2. 重跑初始化：`python3 scripts/initialize.py`。Windows 下 `python3` 是商店占位符（零输出零报错），改用 `python`/`py` 重跑一次。
+1. 确认凭证读取路径：环境变量 `DKNOWC_API_KEY` → 本机专用配置文件 `~/.config/dknowc/api_key`（Windows 为 `%APPDATA%\dknowc\api_key`；或 `DKNOWC_CONFIG_DIR` 指定目录）。只读不改 shell 配置。
+2. 重跑初始化：`python3 scripts/initialize.py`。Windows 下若 `python3` 是商店占位符（零输出零报错），改用 `python`/`py` 重跑一次；`python3` 能正常执行时无需替换。
 3. 按开通引导：`search_ready=false` 且用户尚未开通时，转述 `reference/onboarding_scripts.md` 的 S1 三段式话术（要素不删改），**不得先给税务结论**。
 4. 用户拒绝开通或开通失败：明确告知降级（见第 4 节标注），给出下一步选项（稍后重试 / 换时间开通），不反复催办、不静默降级。
 5. 核验脚本不可用：先在运行目录确认脚本与解释器可用性，属环境问题如实告知用户「本机核验组件不可用」；不得手写 `tax_verify.json`、不得把 selfCheck 各项直接改成 `pass` 凑门禁。

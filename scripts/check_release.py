@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """阻止 API Key、真实配置和本地生成物进入公开包。"""
+from run_paths import ensure_utf8_stdio
 
 import re
 import sys
@@ -25,7 +26,7 @@ SKIP_FILES: set = set()  # CHANGE_log.md 不再跳过：留在源码侧时同样
 BANNED_FILES = {"config.ini", "_meta.json", "config.ini.example"}
 BANNED_ARTIFACT_NAMES = {".DS_Store"}
 BANNED_ARTIFACT_SUFFIXES = {".pyc", ".pyo"}
-BANNED_TERMS: tuple = ()  # 内部客户名单不随公开包分发；内部人名由打包前人工复核（写入本文件本身即泄漏）
+BANNED_TERMS: tuple = ("\u674e\u6960",)  # 平台方联系人姓名（unicode 转义免本文件自命中）；内部客户名单不随公开包分发
 ALLOWED_API_KEY_VALUES = {"", "your_api_key_here", "你的深知可信搜索 API Key", "你的深知搜索 API Key"}
 API_KEY_PATTERN = re.compile(r"(?im)^\s*api_key[^\S\r\n]*=[^\S\r\n]*([^\s#;]+)[^\S\r\n]*$")
 SECRET_TOKEN_PATTERN = re.compile(r"\bsk-[A-Za-z0-9_-]{16,}\b")
@@ -150,6 +151,8 @@ def validate_skill_frontmatter(text: str) -> list:
 
 
 def main():
+    ensure_utf8_stdio()
+
     findings = []
     for path in SKILL_ROOT.rglob("*"):
         if path.name in BANNED_ARTIFACT_NAMES or path.suffix in BANNED_ARTIFACT_SUFFIXES:

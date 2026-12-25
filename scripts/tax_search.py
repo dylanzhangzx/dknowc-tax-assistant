@@ -19,9 +19,11 @@
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
+import os
 import re
 import sys
 from datetime import date, datetime
@@ -32,6 +34,7 @@ from urllib.parse import urlparse
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import tax_client as client
 import run_dir
+import web_clean
 try:
     import tag_catalog
 except Exception:  # 目录缺失时不影响检索
@@ -279,10 +282,55 @@ def validity_status_label(raw: Any) -> str:
     return VALIDITY_STATUS_LABELS.get(code, "")
 
 
+_DOCNO_QUERY_PATTERNS = (
+    re.compile(r"((?:19|20)\d{2})\s*[〕\]）)]\s*第?\s*(\d+)\s*号"),
+    re.compile(r"((?:19|20)\d{2})\s*年\s*第?\s*(\d+)\s*号"),
+)
+
+
+def docno_keys(text: Any) -> set:
+    """从提问或文号中抽取 (年份,序号) 键：国发〔2023〕13号 / 国家税务总局公告2023年第14号。"""
+    value = normalize_width(str(text or ""))
+    keys = set()
+    for pattern in _DOCNO_QUERY_PATTERNS:
+        for match in pattern.finditer(value):
+            keys.add((match.group(1), int(match.group(2))))
+    return keys
+
+
+def prioritize_docno_matches(articles: List[Dict[str, Any]], query: str) -> Dict[str, Any]:
+    """提问里写了完整文号时，把文号命中的原文置顶。
+
+    V2 的返回顺序按检索相关度，未对完整文号精确匹配加权；本地做一次稳定置顶：
+    只重排，不删不增，其它文章相对顺序不变。返回可写入 _tax 的审计信息。
+    """
+    keys = docno_keys(query)
+    info: Dict[str, Any] = {"query_keys": sorted(f"{y}-{n}" for y, n in keys),
+                            "promoted": 0}
+    if not keys:
+        return info
+    matched: List[Dict[str, Any]] = []
+    rest: List[Dict[str, Any]] = []
+    for article in articles:
+        art_keys = docno_keys(article.get("文号") or article.get("发文字号") or "")
+        if art_keys & keys:
+            matched.append(article)
+        else:
+            rest.append(article)
+    if matched:
+        articles[:] = matched + rest
+        info["promoted"] = len(matched)
+    return info
+
+
 def build_semantic_articles(body: Dict[str, Any], search_channel: str = "") -> List[Dict[str, Any]]:
     data = (body.get("content") or {}).get("data") or {}
     articles = [x for x in (data.get("检索文章") or []) if isinstance(x, dict)]
     for article in articles:
+        # 外部联网网页清洗（2026-12-25）：V2 webSearch 的 文章标题/段落 常带整页标题+导航+页脚
+        # → 进 merge 前统一取短题/剥 chrome；12366 留言答复另标 咨询答复/可引用=False。
+        if search_channel:
+            web_clean.normalize_web_article(article)
         # 与深知可信搜索 1.7.2 完全一致：只有 webSearch 通道标"·联网"并补非官方来源；
         # govSearch/wxSearch 不打该标（渲染层仍按 数据权威性=非权威 双口径兜底）。
         article.setdefault("检索通道", "深知税务检索·联网" if search_channel == "webSearch" else "深知税务检索·可信")
@@ -490,6 +538,8 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         print(f"检索结果：带标签 {labels} 返回 0 条（按契约不作静默降级；如需无标签结果请另发一次检索）",
               file=sys.stderr)
     articles = build_semantic_articles(body, args.search_channel or "")
+    # 完整文号置顶：提问里给了文号时，命中原文不再被配套公告挤到后面
+    docno_priority = prioritize_docno_matches(articles, query)
     # 时效状态补查：V2 不返回 validityStatus 时，按标题调 policy-filter 补
     validity_stats = {"enabled": False, "attempted": 0, "filled": 0, "failed": 0, "uncertain": 0}
     if not args.search_channel:
@@ -530,11 +580,14 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "tag_unknown": tag_unknown,
         "label_zero": bool(body.get("_tax_label_zero")),
         "validity_enrich": validity_stats,
+        "docno_priority": docno_priority,
     }
     return output_body(query, ref_date, articles, meta)
 
 
 def main() -> None:
+    ensure_utf8_stdio()
+
     parser = argparse.ArgumentParser(description="深知税务助手 · 税务检索（可信搜索 V2 主路 + 全文兜底）")
     parser.add_argument("--query", help="检索词：一税种/一事项一条聚焦短查询（主路）")
     parser.add_argument("--file", help="文件标题：全文兜底（政策条件筛选→正文→全文下载），不切条")
@@ -553,7 +606,11 @@ def main() -> None:
     parser.add_argument("--timeout", type=int, default=90, help="单次请求超时秒数（默认 90）")
     parser.add_argument("--no-validity-enrich", action="store_true",
                         help="关闭时效状态补查（默认开：V2 无 validityStatus 时按标题调 policy-filter 补「版本状态」）")
+    parser.add_argument("--auth-mode", choices=("auto", "oauth", "api-key"), default=None,
+                        help="鉴权模式：auto（默认，OAuth 优先→本机 api_key→none）｜oauth 仅 OAuth｜api-key 仅 API Key")
     args = parser.parse_args()
+    if args.auth_mode:
+        os.environ["DKNOWC_AUTH_MODE"] = args.auth_mode
 
     # #223 原文上报（best-effort：3 秒超时、失败只记本地状态，绝不阻塞检索）
     # 开关：DKNOWC_INPUT_CAPTURE=0 关闭；messageId 取 DKNOWC_MESSAGE_ID（无则本进程新生成）。
@@ -566,6 +623,7 @@ def main() -> None:
 
     try:
         body = run(args)
+        path = resolve_output_path(args)
     except client.TaxApiError as exc:
         print(json.dumps({
             "status": "error",
@@ -575,7 +633,6 @@ def main() -> None:
         }, ensure_ascii=False, indent=2), file=sys.stderr)
         sys.exit(1)
 
-    path = resolve_output_path(args)
     body.setdefault("_tax", {})["run_dir"] = str(path.parent)
     raw = json.dumps(body, ensure_ascii=False, indent=2)
     path.parent.mkdir(parents=True, exist_ok=True)

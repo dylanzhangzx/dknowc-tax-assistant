@@ -23,6 +23,7 @@
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
@@ -33,6 +34,7 @@ from urllib.parse import urlparse
 
 from question_profile import CITY_PROVINCE, PROVINCES, PROVINCE_SHORT
 import run_dir
+import web_clean
 
 PROVINCE_DOMAIN_PREFIX = {
     "bj": "北京市", "tj": "天津市", "he": "河北省", "sx": "山西省",
@@ -205,6 +207,9 @@ def _is_official(nature: str) -> bool:
 
 
 def _doc_type(item: Dict[str, Any]) -> str:
+    # 2026-12-25：12366 留言答复 = 咨询答复；不能因长标题内含「问答」二字被误归「政策解读」
+    if web_clean.is_consult_reply(item):
+        return "咨询答复"
     title = _first(item, "文章标题", "标题")
     doc_no = _first(item, "发文字号", "文号")
     issuer = _first(item, "发布或实施机构", "发布机关")
@@ -295,6 +300,7 @@ def build_cards(payload: Any, question_jurisdiction: str = "") -> Dict[str, Any]
             )
         if unofficial and not explicit and nature == "未知":
             warnings.append(f"来源 {sid} 无法判定来源性质，已标“未知”")
+        consult_reply = web_clean.is_consult_reply(item)
         cards.append({
             # 材料 id 统一为「合并产物里的数字编号」（与答案角标 [n] 同源）
             "id": str(item.get("编号") or idx),
@@ -322,6 +328,9 @@ def build_cards(payload: Any, question_jurisdiction: str = "") -> Dict[str, Any]
             "channel": _channel(item, unofficial),
             "fetch_status": "ok" if spans else "failed",
             "spans": spans,
+            # 2026-12-25：12366 留言答复仅参考、不可作 direct 正文依据（域仍政府网站/公开网络·官方）
+            "可引用": not consult_reply,
+            "不可引用原因": web_clean.CONSULT_REPLY_REASON if consult_reply else "",
         })
     return {
         "question_jurisdiction": question_jurisdiction,
@@ -331,6 +340,8 @@ def build_cards(payload: Any, question_jurisdiction: str = "") -> Dict[str, Any]
 
 
 def main() -> int:
+    ensure_utf8_stdio()
+
     parser = argparse.ArgumentParser(description="生成税务材料画像 source cards")
     parser.add_argument("--input", required=True, help="检索结果 JSON")
     parser.add_argument("--profile", help="问题画像 JSON（读取 jurisdiction / tax_types）")

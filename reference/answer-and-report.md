@@ -64,7 +64,7 @@ python3 scripts/check_answer.py \
 **角标要素分挂**：一句话里的文号/发文日期/文件名/条款号必须分别挂到**载有该要素**的材料上——《办法》条文不能用来支撑文号（文号在通告里就挂通告）；AI 验收"角标绑定"抽查必须覆盖文号/日期要素。
 
 外部材料（阶段二联网/阶段三宿主 WebSearch）相关自检：
-- **来源等级（2026-11-24 口径）**：外部官方信源（gov 域名/官方机构名）可作正文依据，卡片标「公开网络·官方」，不作问题；正文依据**全部为第三方信源**时，`fact_basis` 的 basis 写明"全部为第三方信源，建议以官方口径复核"（报告会出提醒）；
+- **来源等级（2026-11-24 口径，2026-12-25 收紧）**：外部官方信源（gov 域名/官方机构名）可作正文依据，卡片标「公开网络·官方」，不作问题；正文依据**全部为第三方信源**时，`fact_basis` 的 basis 写明"全部为第三方信源，建议以官方口径复核"（报告会出提醒）；**例外：12366 留言答复/咨询答复（`source_cards.doc_type=咨询答复`）仅作参考线索，不得作为 `direct` 正文依据，卡片为「◐ 不可引用」+ 仅供参考原因（保留「公开网络·官方」来源域标记）；正式结论须引正式文件原文**；
 - 正文每个外部引用必须有徽标（「公开网络·官方」或「非官方来源」，渲染器自动）与源网址；报告正文页出现"本页部分材料来自公开网络…"提示条；
 - 自检说明与用户可见文本不出现"阶段二/三""可信联网""宿主 WebSearch"等内部词；「非官方来源」是正式徽标用语。
 
@@ -92,7 +92,9 @@ python3 scripts/merge_search_results.py --run "$RUN" \
   --output tax_merged.json
 
 # 渲染内核（上游「溯源核验报告生成器」）只认通用 JSON，先转换再渲染
-python3 scripts/build_report_input.py "$RUN/tax_merged.json" \
+# tax_report_input 是内核 build_report_input 的税务包装：不改内核，额外清洗外部网页短题/去导航页脚，
+# 并把 12366 咨询答复标 可引用=false + 不可引用原因（仅供参考，不可作 direct 依据）
+python3 scripts/tax_report_input.py "$RUN/tax_merged.json" \
   --run "$RUN" --output input.json
 
 python3 scripts/render_trace_html.py "$RUN/input.json" \

@@ -196,7 +196,7 @@ python3 {baseDir}/scripts/verify_claims.py \
 
 - **结构核验（脚本轨）**：角标全绑、每条正文依据有可展开摘录、不可引用材料不作依据、自检格式合法且“通过”带可回查证据、域内核验记录指纹有效（`tax_verify.json` 缺失/fail/失效即拦）。
 - **AI 验收（Agent 轨）**：五项结构化 selfCheck（见 `answer-and-report.md`），`fail` 否决；声明“通过”但证据无可回查要素 → “证据不足”按结构违约拦截；`pending` 只待复核不否决。AI 轨不能翻案脚本轨。
-- **来源等级**：外部官方信源（gov 域名/官方机构名，`is_official_external` 判定，白名单走 config `official_host_allow`）可作正文依据、标「公开网络·官方」；正文依据全部为第三方信源时出提醒。
+- **来源等级**：外部官方信源（gov 域名/官方机构名，`is_official_external` 判定，白名单走 config `official_host_allow`）可作正文依据、标「公开网络·官方」；正文依据全部为第三方信源时出提醒。**例外（2026-12-25）：`source_cards.doc_type=咨询答复`（12366 留言答复）仅作参考线索，不可作 `direct` 正文依据；报告卡标「◐ 不可引用」+ 仅供参考原因，仍保留「公开网络·官方」来源域标记。**
 - **脚本不做内容判断**：claim_audit 内容轨已随内核删除（无 hints）；数字/标准号/地域/金额对象/措辞等语义判断全部归 AI 验收。
 
 **域内核验记录（`--verify-file`）**：`verify_claims.py` 落盘 `{verdict, issues, record:{answer_digest, evidence_digest, verdict}}`——`record` 由 `trust_digest.py` 计算（答案角标规范化摘要 + 证据 (编号,源网址) 集合摘要，证据侧复刻渲染器 renumber 后的编号），渲染时与当前答案/材料复算比对，不一致即“核验记录与当前答案/证据不一致”拦截；改了答案、补查换了材料必须重跑 `verify_claims.py` 再渲染，不允许拿旧记录出“已核验”。

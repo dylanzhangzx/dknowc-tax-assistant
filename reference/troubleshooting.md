@@ -47,7 +47,7 @@
 | 渲染报错「核验记录与当前答案/证据不一致」 | 答案或材料在核验后被改动（trust_digest 摘要不匹配） | 重跑 `verify_claims.py` 生成新 `tax_verify.json` 再渲染；不允许沿用旧绿标 |
 | 渲染报错「缺少核验记录」 | 没传 `--verify-file` 且运行目录无 tax_verify.json | 传运行目录内的 `tax_verify.json`；不要靠手写 selfcheck 顶替域内核验 |
 | 「AI 验收有声明通过但无可回查证据的项」 | selfCheck 声明通过但 evidence 无要素 | 每项 evidence 补材料编号/条款号/文号/日期/标准号（见 answer-and-report.md 契约） |
-| 渲染报错「只认通用 JSON / 请先用 build_report_input 转换」 | 直接把 merge 产物喂给渲染器 | 先 `build_report_input.py <merge> --run <run> --output input.json` 转换，再渲染 input.json |
+| 渲染报错「只认通用 JSON / 请先用 build_report_input 转换」 | 直接把 merge 产物喂给渲染器 | 先 `tax_report_input.py <merge> --run <run> --output input.json` 转换（包装内核 build_report_input：清洗外部网页 + 咨询答复不可引用），再渲染 input.json |
 | 渲染报错「必须用 --run 指定…」 | 没传 `--run` | 渲染/转换统一传 `--run <运行目录>`（相对产物落 run 内） |
 | 「AI 验收有未通过项」 | selfCheck 某项 verdict=fail | 修正答案或补检索，把该项改为 pass 并附证据后重跑 |
 | challenge 走了领题流程（输出带 question） | 注册通行码失效/停用，脚本已自动回落 | 按原领题流程答 `answer` 即可；输出 `keyFallback` 会标明原因 |

@@ -26,6 +26,7 @@ Agent 可以手写 profile 后用 --input 校验；也可以用 --question 做�
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
@@ -224,7 +225,7 @@ REGION_SENSITIVE_ITEMS = {
         "地方附加", "城建税", "城市维护建设税", "教育费附加", "地方教育附加",
         "地方优惠", "税收返还", "财政返还",
     ),
-    "个人所得税专项附加扣除（地方差异项）": ("住房租金",),
+    "个人所得税专项附加扣除（地方差异项）": ("住房租金", "租房", "房租"),
     "房产交易税费": (
         "房产交易", "二手房", "住房交易", "契税", "房产税", "卖房", "购房",
     ),
@@ -502,6 +503,8 @@ def validate_profile(profile: Dict[str, Any]) -> List[str]:
 
 
 def main() -> int:
+    ensure_utf8_stdio()
+
     parser = argparse.ArgumentParser(description="生成/校验税务问题画像")
     parser.add_argument("--question", help="用户原始问题")
     parser.add_argument("--as-of", default="", help="截至日期 YYYY-MM-DD")

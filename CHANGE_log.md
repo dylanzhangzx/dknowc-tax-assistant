@@ -1,5 +1,45 @@
 # CHANGE_log · dknowc-tax-assistant
 
+## v1.1.0（2026-12-25，内核 1.0.10 rev4；OAuth 话术定稿 + input-capture 补齐）
+
+- **外部网页清洗 + 12366 咨询答复降级（2026-12-25 实测反馈）**：新增 `web_clean.py`、`tax_report_input.py`。
+  - `tax_search`（webSearch/govSearch/wxSearch）与 `websearch_convert`（阶段三）统一清 `文章标题`（取 留言时间 前短题；`数据源+日期` 兜底）与段落（剥「智能咨询 首页…退出」导航、`+1 收藏/版权所有/网站标识码/京ICP备/…` 页脚，保留答复正文/「感谢您的咨询…仅供参考」）。
+  - `source_cards._doc_type`：12366 留言答复识为 **`咨询答复`**（不再因正文「问答」误落 `政策解读`）；`source_grade=政府网站`/`official=True`/`公开网络·官方` 保留，但**不判可作正文依据**：`可引用=false` + `不可引用原因=咨询答复仅供参考，不可作正文依据（direct）；请以正式文件原文为准`。
+  - `merge_search_results` 近似去重：双方均 `非官方来源` 且规范化 URL 不同 → 不按句指纹近似合并（否则不同 12366 问答因共同引用法条被误并成一张卡；原始 10 条被并成 2 卡、编号14 混入 8 个其他 Q&A；修复后 10 条独立保留，库内 13 + web 10 = 23 材料）。
+  - `verify_claims`：`direct` 依据引用 `咨询答复`/`不可引用` 材料直接报错（不能作为正式条文依据，可改 `external` 或改引正式文件）；`merge_search_results` 透传 `可引用/不可引用原因/材料性质`；`tax_report_input.py` 包装内核 `build_report_input`（内核不改）补回 `不可引用原因`，渲染器显示「◐ 不可引用」+ 仅供参考原因而非「✓ 可作为正文依据」。
+  - 文档同步 SKILL 4.1/工作流、`websearch-fallback.md`、`answer-and-report.md`、`capability-layer.md`、`troubleshooting.md`；新增 `tests/test_web_clean.py` 10 项（10/10 标题短且无导航页脚/答复保留/咨询答复不可引用/direct 拒绝/wrapper/阶段三转换；fixture=本次真实 `tax_search_web_rent.json`）。
+- **policy-data ret 兼容（2026-12-25 接口调整）**：`tax_client.py` 的 policy-filter / policy-versions / policy-content 成功判定改 **`code==200 and ret in (0,1)`**（新实测 ret=0 成功，旧 ret=1 仍认；失败 ret=-1/code400 照常抛 TaxApiError，不吞「未找到」）；SKILL 第 8 条同步；新增 `tests/test_policy_ret_compat.py` 3 项。
+- **CH-07 注销披露（同号重封补回）**：SKILL / onboarding S-OAuth / README 补回「`platform.dknowc.cn` 账号设置中注销账号 / 删除本机访问密钥 `~/.config/dknowc/api_key` / `python3 scripts/oauth.py logout` 注销本机登录态（或删 `~/.config/dknowc/oauth.json`）」；全包「注销」命中恢复。
+- **内核 1.0.10 rev4 终版**：`render_trace_html.py` → `dc899b1b8388a132…`（232,128 B；引用弹窗**方案 A 上下对照卡**：正文引用处完整句+[n]+「该角标在正文中引用 N 处·当前第 i 处」→ 原文依据 → 上下文默认折叠 → 同角标多引用折叠；无 `<mark>` 黄底/加粗；保留 0511/0512/0525，撤回 0513/0526）。其余 4 内核同 rev1（`0a7e7842` / `bc06fbbf` / `7e2094db` / `5115177b`）；`--contract` → 1.0.10。
+- **OAuth 话术对齐 trusted 1.9.0 定稿**：统一称「深知可信知识服务」；`initialize.guide_message` 改口语 4 段（价值 → 开通免费 / 新用户注册有免费积分（具体以平台页面为准）→「同意的话回我一句『好』」→ 浏览器授权页点「同意」）；删「也可以先不开通…」末句，清 10 万积分旧数字；**先说明 → 等用户明确确认 → 下一轮才 `oauth.py login`**（禁未说明弹浏览器、禁说明与 login 同轮）；`oauth.py` 用户可见名/提示同步（深知可信知识服务 OAuth、浏览器提示、`--no-browser` URL、超时重试/回退）；SKILL / onboarding S-OAuth / README 同步。
+- **input-capture 补齐**：`report` 自动带 `version`（SKILL frontmatter）与 `conversationId`（显式 → DKNOWC_CONVERSATION_ID → DSH_SESSION_ID → CODEBUDDY_SESSION_ID → 空，不伪造）；`resolve_key` 顺序 `DKNOWC_INPUT_CAPTURE_KEY` → `DKNOWC_GLOBAL_API_KEY` → `DKNOWC_API_KEY` → `~/.config/dknowc/api_key` → 无；**删除 gateway_key / api_key fallback**；OAuth-only 无 key → `skipped_no_capture_key`（http null, key_source ""，不发请求，不再 401）。
+- 测试：`tests/test_input_capture.py` 17 项（新增 version/conversationId/key 顺序/OAuth-only 跳过 gateway）、OAuth 词句断言更新；全量回归待跑。
+
+## v1.0.15（2026-12-24，内核 1.0.10；OAuth 登录接入；同号重封）
+
+> 同号重封：1.0.15 首轮送审未上传；按张子玄口径不升版本（1.0.16 作废，回 1.0.15 重封新 SHA），送审说明首轮作废重审。
+
+- **OAuth 引导两段式（体验修复）**：`auth_mode=none` 先给用户发**用户可见文字说明**（为什么开通 / 免费权益 / 接下来会打开浏览器授权 / 页面点「同意」/ 完成后继续），并**等用户明确确认（如「好」「可以」）后下一轮才运行 `oauth.py login`**；禁止不解释直接弹浏览器、禁止说明与 login 同轮工具调用；浏览器未开/失败 → 给授权 URL（`login --no-browser`）与手机号/注册通行码回退。`initialize.guide_message`、SKILL OAuth 段、onboarding S1、README 同步。
+- **OAuth 共性问题修正（同号重封）**：`scripts/oauth.py` docstring 去人名（「平台确认 OAuth 生产已发布」，shared 同步；新 sha `014fdc41…`）；SKILL OAuth 段新增硬规则——新用户 `auth_mode=none` 必须先走 OAuth 引导，MCP `create_api_key` 仅 OAuth 不可用 / 用户拒绝 / 无浏览器 / OAuth 失败时回退（本线无旧 MCP 优先残留；`input_capture.py`/`attribution.py` 亦无该姓名）；`check_release.BANNED_TERMS` 增补该姓名（unicode 转义）防回退。
+- **OAuth 授权登录（新用户默认）**：新增 `scripts/oauth.py`、`scripts/auth.py`（照搬深知可信搜索 1.8.15 正式合同：固定 Public Client `dknowc-skill-oauth`，Authorization Code + PKCE S256，动态 loopback `http://127.0.0.1:{port}/callback` 且 authorize 与换票同一 redirect_uri，`scope=maas.invoke`，`resource=https://mcp.dknowc.cn`，authorize 带 attribution）；token 存 `~/.config/dknowc/oauth.json`（0600、flock 跨进程锁、原子写、refresh 单次轮换）；同 client 多 Skill 共用同一 oauth.json。
+- **统一鉴权分流**：`tax_client.py` 改走 `auth.resolve_auth`：oauth → `Authorization: Bearer`；api_key → `api-key` 头；`--auth-mode auto|oauth|api-key` 加到 `tax_search.py` / `initialize.py`（`DKNOWC_AUTH_MODE` 同义）。auto 顺序：`DKNOWC_API_KEY` 环境变量（显式最高优先）→ OAuth → 本机 api_key → none；**老用户 api_key 回退不删**。
+- **initialize OAuth 状态**：新增 `auth_mode` / `oauth` 摘要 / `oauth_login_command` 输出；OAuth 时 `api_key_source="oauth"`、`search_ready=true`、不调 guard；`guide_message` 改 OAuth 优先（`python3 scripts/oauth.py login`），无浏览器/取消授权可回退手机号+注册通行码流程。
+- 文档：SKILL permissions 加 `oauth.json`/`oauth.lock`，新增 OAuth 段与 `--auth-mode`；README / onboarding_scripts S1 同步。
+- 新增 `tests/test_oauth_auth.py`（49 项）：authorize 参数 / PKCE S256 / attribution / 新用户→login→oauth / 老用户回退不删 / 取消授权 / 无浏览器 / 双进程并发刷新只 1 次。原 149 项回归仍通过。
+- **内核 1.0.10 rev3 终版同号重封**：`render_trace_html.py` 整文件换 rev3（`2ac0dadba0c1b219…`，内核包 `698a6d99…`）；保留 0511 过程条四步、0512 弹窗片段+高亮（含 rev2 markdown 修复）、0525 UTF-8；**撤回**「知识专库折叠 / 未引用短摘」→ 恢复 1.0.9 默认展示（已引用卡摘录默认展开、未引用全量段落、未引用区 open，无 sc-details/sc-brief）。其余 4 内核同 rev1（build 0a7e7842/run_paths bc06fbbf/trust 7e2094db/chart 5115177b）；`--contract` → kernel_version 1.0.10。rev1/rev2 均作废；1.0.14 的 0538/0559/0478/0569/0525 及文档修正保留。
+
+## v1.0.14（2026-12-24，内核 1.0.9 → 1.0.10；待处理反馈清零）
+
+- **内核 1.0.10（`475a9e85…`）**：5 个内核脚本整文件替换（`build_report_input.py`、`chart_embed.py`、`render_trace_html.py`、`run_paths.py`、`trust_digest.py`）；1.0.10 正式收编 `run_paths.ensure_utf8_stdio()`，`render_trace_html.py`/`build_report_input.py` main 调用；`--contract` → kernel_version 1.0.10。
+
+- **属地识别同义词（DW-0538）**：`question_profile.py` 的住房租金地方差异项词表补「租房」「房租」；「北京租房专项附加扣除」→ region_required=true（原为 false，无地名时不反问）。
+- **完整文号置顶（DW-0559）**：`tax_search.py` 对提问里提取到的完整文号（如「国发〔2023〕13号」「2023年第14号」）与文章 `文号/发文字号` 归一命中者稳定置顶（只重排不删增），`_tax.docno_priority` 留痕。
+- **`--out` 已存在友好报错（DW-0478）**：`tax_search.py` 把 `resolve_output_path(args)` 纳入 TaxApiError 处理，打印结构化中文 error（stage=output）exit 1，不再抛 traceback。
+- **数值健壮性（DW-0569）**：`calc_period.parse_decimal` / `parse_rate`、`calc_tax.parse_ratio` 拒绝 NaN/Infinity 与超 10^18 金额；`calc_tax` main 捕 `DecimalException` → parser.error；不再 `decimal.InvalidOperation` traceback。
+- **Windows 管道 UTF-8（DW-0525）**：`run_paths.ensure_utf8_stdio()` 统一把 stdout/stderr 设 UTF-8，16 个可执行入口 main 开头调用；GBK 管道实测不再乱码。
+- **文档口径（DW-0471/0477/0479）**：Key 路径补 Windows `%APPDATA%\dknowc\api_key`；tests 路径注明在维护仓库、不入包；python3「微软商店占位符」改为条件表述（能正常执行则无需替换）。
+- 新增 `tests/test_quickfix_014.py` 13 项 → 全量 149 项测试。
+
 ## v1.0.13（2026-12-23，内核 1.0.8 → 1.0.9 rev2；反馈快修）
 
 - **内核 1.0.9 rev2（`f00dd71a…`）**：`render_trace_html.py` 整文件替换为 1.0.9 版（含等价的自检证据编号越界修复）；其余 4 内核脚本 1.0.8=1.0.9 未动；`--contract` → `kernel_version 1.0.9`。

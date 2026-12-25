@@ -35,6 +35,7 @@
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
@@ -61,6 +62,8 @@ def parse_rate(value: str) -> Decimal:
         rate = Decimal(text)
     except InvalidOperation as exc:
         raise argparse.ArgumentTypeError(f"--rate 不是有效数字：{value}") from exc
+    if not rate.is_finite():
+        raise argparse.ArgumentTypeError(f"--rate 不是有限数字：{value}")
     if percent:
         rate = rate / Decimal("100")
     if rate < 0:
@@ -75,6 +78,10 @@ def parse_decimal(value: str) -> Decimal:
         amount = Decimal((value or "").strip())
     except InvalidOperation as exc:
         raise argparse.ArgumentTypeError(f"不是有效金额：{value}") from exc
+    if not amount.is_finite():
+        raise argparse.ArgumentTypeError(f"不是有效金额（须为有限数字）：{value}")
+    if amount > Decimal("1e18"):
+        raise argparse.ArgumentTypeError("金额过大：绝对值不能超过 10^18")
     if amount < 0:
         raise argparse.ArgumentTypeError("金额不能为负数")
     return amount
@@ -128,6 +135,8 @@ def build_result(args: argparse.Namespace) -> dict:
 
 
 def main() -> int:
+    ensure_utf8_stdio()
+
     parser = argparse.ArgumentParser(description="日期区间与利息计算器")
     parser.add_argument("--start", required=True, type=parse_date, help="起始日 YYYY-MM-DD")
     parser.add_argument("--end", required=True, type=parse_date, help="截止日 YYYY-MM-DD")

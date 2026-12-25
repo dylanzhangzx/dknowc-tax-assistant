@@ -8,7 +8,9 @@
 - 历次版本          /policy-data/v1/policy-versions/query
 - 全文下载          /policy-data/v1/policy-contents/download
 
-统一鉴权：请求头 api-key。Key 解析优先 DKNOWC_API_KEY，其次 ~/.config/dknowc/api_key。
+统一鉴权（1.0.15 起）：OAuth 授权登录（新用户默认，Authorization: Bearer）优先 +
+老 API Key 回退（api-key 头：DKNOWC_API_KEY → ~/.config/dknowc/api_key）。
+详细分流见 auth.py：--auth-mode auto|oauth|api-key；同 client 共用 ~/.config/dknowc/oauth.json。
 """
 
 from __future__ import annotations
@@ -111,13 +113,28 @@ def resolve_key() -> str:
     raise TaxApiError("auth", "缺少 DKNOWC_API_KEY；请配置环境变量或 ~/.config/dknowc/api_key", None)
 
 
-def _headers(api_key: str, tool_call_id: Optional[str] = None) -> Dict[str, str]:
+def _auth_result():
+    """1.0.15 OAuth 分流：委托 auth.resolve_auth（auto: env key→OAuth→本机 key→none）。"""
+    try:
+        from auth import resolve_auth  # type: ignore
+        return resolve_auth()
+    except Exception:
+        return None
+
+
+def _headers(api_key: str, tool_call_id: Optional[str] = None,
+             auth_mode: str = "api_key") -> Dict[str, str]:
     """统一请求头：鉴权 + #223 原文上报头（X-MaaS-Message-Id / X-MaaS-Tool-Call-Id）+ 来源声明。
 
+    OAuth 模式：Authorization: Bearer <access_token>；api_key 模式：api-key: <key>。
     所有向深知 MaaS 发的业务请求都必须走这里（attribution.build_maas_headers）；
     头构造失败只降级为「无声明」，绝不阻断业务请求。
     """
-    headers = {"api-key": api_key, "Content-Type": "application/json"}
+    headers = {"Content-Type": "application/json"}
+    if auth_mode == "oauth":
+        headers["Authorization"] = f"Bearer {api_key}"
+    else:
+        headers["api-key"] = api_key
     try:
         from attribution import build_maas_headers  # type: ignore
         headers.update(build_maas_headers(tool_call_id=tool_call_id))
@@ -133,9 +150,20 @@ def _headers(api_key: str, tool_call_id: Optional[str] = None) -> Dict[str, str]
 
 
 def _post(url: str, payload: Dict[str, Any], timeout: int = 60, key: Optional[str] = None) -> Dict[str, Any]:
-    api_key = key or resolve_key()
+    auth_mode = "api_key"
+    if key:
+        api_key = key
+    else:
+        res = _auth_result()
+        if res is None:
+            api_key = resolve_key()
+        elif res.mode == "none":
+            raise TaxApiError("auth", res.warning or "未检测到可用凭证：请运行 python3 scripts/oauth.py login", None)
+        else:
+            api_key = res.token
+            auth_mode = "oauth" if res.mode == "oauth" else "api_key"
     data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-    req = urllib.request.Request(url, data=data, headers=_headers(api_key))
+    req = urllib.request.Request(url, data=data, headers=_headers(api_key, auth_mode=auth_mode))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", "ignore")
@@ -164,7 +192,7 @@ def filter_policies(
     if filters:
         payload["filters"].update(filters)
     body = _post(POLICY_FILTER, payload, timeout=timeout)
-    if body.get("ret") != 1 or (body.get("code") or 0) != 200:
+    if (body.get("code") or 0) != 200 or body.get("ret") not in (0, 1):
         raise TaxApiError("policy-filter", body.get("message") or f"ret={body.get('ret')} code={body.get('code')}", None, body)
     content = body.get("content") or {}
     return [x for x in (content.get("policies") or []) if isinstance(x, dict)]
@@ -172,7 +200,7 @@ def filter_policies(
 
 def query_versions(file_id: str) -> Dict[str, Any]:
     body = _post(POLICY_VERSIONS, {"encryptedFileId": file_id, "searchType": "policy"})
-    if body.get("ret") != 1 or (body.get("code") or 0) != 200:
+    if (body.get("code") or 0) != 200 or body.get("ret") not in (0, 1):
         raise TaxApiError("policy-versions", body.get("message") or f"ret={body.get('ret')} code={body.get('code')}", None, body)
     return body.get("content") or {}
 
@@ -182,7 +210,7 @@ def get_content(file_id: str, version_id: Optional[str] = None) -> Dict[str, Any
     if version_id:
         payload = {"encryptedVersionId": version_id, "searchType": "policy"}
     body = _post(POLICY_CONTENT, payload)
-    if body.get("ret") != 1 or (body.get("code") or 0) != 200:
+    if (body.get("code") or 0) != 200 or body.get("ret") not in (0, 1):
         raise TaxApiError("policy-content", body.get("message") or f"ret={body.get('ret')} code={body.get('code')}", None, body)
     return body.get("content") or {}
 
@@ -211,8 +239,19 @@ def _validate_download_url(download_url: str) -> None:
 
 def download_text(download_url: str, timeout: int = 90, key: Optional[str] = None) -> str:
     _validate_download_url(download_url)
-    api_key = key or resolve_key()
-    req = urllib.request.Request(download_url, headers=_headers(api_key))
+    auth_mode = "api_key"
+    if key:
+        api_key = key
+    else:
+        res = _auth_result()
+        if res is None:
+            api_key = resolve_key()
+        elif res.mode == "none":
+            raise TaxApiError("auth", res.warning or "未检测到可用凭证：请运行 python3 scripts/oauth.py login", None)
+        else:
+            api_key = res.token
+            auth_mode = "oauth" if res.mode == "oauth" else "api_key"
+    req = urllib.request.Request(download_url, headers=_headers(api_key, auth_mode=auth_mode))
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read().decode("utf-8", "ignore")

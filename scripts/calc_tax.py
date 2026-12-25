@@ -37,10 +37,11 @@
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal, DecimalException, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
 from calc_period import days_between, money, parse_date, parse_decimal, parse_rate
@@ -87,6 +88,8 @@ def parse_ratio(value: str) -> Decimal:
         ratio = Decimal(text)
     except InvalidOperation as exc:
         raise argparse.ArgumentTypeError(f"不是有效比例：{value}") from exc
+    if not ratio.is_finite():
+        raise argparse.ArgumentTypeError(f"不是有效比例（须为有限数字）：{value}")
     if percent:
         ratio = ratio / Decimal("100")
     if ratio < 0 or ratio > 1:
@@ -222,6 +225,8 @@ def build_result(args: argparse.Namespace) -> Dict[str, Any]:
 
 
 def main() -> int:
+    ensure_utf8_stdio()
+
     parser = argparse.ArgumentParser(description="税务计算器（滞纳金/税额/价税分离/减免额/年终奖）")
     parser.add_argument("--mode", choices=MODES, help="计算模式；不传则按参数推断")
     parser.add_argument("--start", type=parse_date, help="起始日 YYYY-MM-DD（滞纳金）")
@@ -241,6 +246,8 @@ def main() -> int:
 
     try:
         result = build_result(args)
+    except DecimalException as exc:
+        parser.error(f"数值超出可计算范围（请检查金额/税率位数）：{exc}")
     except ValueError as exc:
         parser.error(str(exc))
     print(json.dumps(result, ensure_ascii=False, indent=2))

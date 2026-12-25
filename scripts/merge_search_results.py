@@ -28,6 +28,7 @@ data.searches[] 形态）多路 + 可信搜索补搜（tax_search.py，content.d
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
@@ -206,7 +207,8 @@ def _to_article(item: Dict[str, Any], default_key: str = "") -> Dict[str, Any]:
     article_id = _first_value(item, "文章Id", "articleId", "article_id")
     if article_id:
         article["文章Id"] = article_id
-    for passthrough in ("办理地域", "文件标签", "文章类型", "检索类型"):
+    for passthrough in ("办理地域", "文件标签", "文章类型", "检索类型",
+                         "可引用", "不可引用原因", "材料性质"):
         value = item.get(passthrough)
         if value not in (None, "", [], {}):
             article[passthrough] = value
@@ -265,6 +267,8 @@ def _collect_route(input_path: Path, search_key: str,
 
 
 def main() -> None:
+    ensure_utf8_stdio()
+
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="多路检索结果合并（可信/深度混合 → 渲染器统一形态）")
@@ -410,6 +414,15 @@ def main() -> None:
         while _j < len(merged):
             si, sj = _fps[_i], _fps[_j]
             inter = len(si & sj) if (si and sj) else 0
+            # 2026-12-25（12366 实测）：不同外链网页（尤其同站不同问答页）会共同引用同一批
+            # 法条句子，指纹交集天然过阈值；双方都是外部且规范化 URL 不同 → 不是同一材料，
+            # 跳过近似去重，否则多个独立答复会被并成一张卡（标题/正文串篇）。
+            if _is_unofficial(merged[_i]) and _is_unofficial(merged[_j]):
+                _ui = _norm_url(merged[_i].get("源网址") or merged[_i].get("url") or "")
+                _uj = _norm_url(merged[_j].get("源网址") or merged[_j].get("url") or "")
+                if _ui and _uj and _ui != _uj:
+                    _j += 1
+                    continue
             if inter >= 4 and inter / min(len(si), len(sj)) >= 0.55:
                 # 权威优先：官方材料 > 外部联网材料（外部近似重复不得吞掉官方卡片）
                 _i_unofficial = _is_unofficial(merged[_i])

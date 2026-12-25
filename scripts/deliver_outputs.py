@@ -42,6 +42,7 @@ WorkBuddy 那版交付物。宿主未知时宁可不复制。
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import hashlib
@@ -460,6 +461,8 @@ def collect_files(args_files: list[str], run_dir_path: str = "") -> list[Path]:
 
 
 def main() -> int:
+    ensure_utf8_stdio()
+
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="复制产出物到宿主工作区（如 WorkBuddy）")

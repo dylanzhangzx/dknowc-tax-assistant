@@ -23,6 +23,7 @@
 """
 
 from __future__ import annotations
+from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
@@ -409,6 +410,13 @@ def verify(claims: List[Dict[str, Any]], sources: List[Dict[str, Any]],
                 for s in cited
             ):
                 local.append("direct 依据含次级媒体/未知来源，不能作为政策条文结论")
+            # 2026-12-25：12366 留言答复（咨询答复）仅供参考，不是正式法条/规范性文件，
+            # 即使域名官方也不得作为 direct 正文依据；可改 external 或改引正式文件原文。
+            if any(s.get("doc_type") == "咨询答复" or s.get("可引用") is False for s in cited):
+                local.append(
+                    "direct 依据引用了咨询答复（仅供参考）/不可引用材料，不得作为正文直接依据；"
+                    "请改引正式文件原文（如国发〔2018〕41号），或改作参考线索"
+                )
 
         elif ctype == "calculation":
             tool = str(claim.get("tool") or "")
@@ -523,6 +531,8 @@ def _renderer_evidence_items(sources: List[Dict[str, Any]], answer: str = "") ->
 
 
 def main() -> int:
+    ensure_utf8_stdio()
+
     parser = argparse.ArgumentParser(description="问题画像 + 材料画像 + claim 通用校验")
     parser.add_argument("--claims", required=True)
     parser.add_argument("--sources", required=True)
