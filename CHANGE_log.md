@@ -1,5 +1,26 @@
 # CHANGE_log · dknowc-tax-assistant
 
+## v1.1.1（2026-12-29，内核 1.0.11；对外反馈群 12-29 税务条目；2026-12-30 复核修订）
+
+- **C9（2026-12-30 复审整改）· 只用 OAuth 注册/开通**：删除 `scripts/register_key.mjs` 及全部手机号+短信验证码注册链路/话术（含 `tests/test_register_key_channel.py`）；`reference/onboarding_scripts.md` 仅保留 OAuth 引导与失败降级；`scripts/initialize.py` 移除注册脚本/Node 注册就绪字段、`env_message` 与手机号回退提示；`scripts/oauth.py` 无浏览器/取消/超时只引导重新 OAuth。既有老用户 API Key 仅作兼容鉴权，不提供任何非 OAuth 的新注册/开通入口。
+- **DOC-01（2026-12-30 复审整改）**：删除 `reference/troubleshooting.md` 中不存在的 `--no-trim-uncited` 排障参数（全包无实现）；重扫全部文档 CLI 参数与包内脚本一致（50/50）。
+- **S11/C9 复审（2026-12-30）· 移除 `oauth.py token` 子命令**：删除 `scripts/oauth.py` 的 `token` CLI 选项及直接 `print(tok)` 分支，仅保留 `login/status/refresh/logout`，避免 access token 打印到 stdout/进入模型上下文；同步 `SKILL.md` 命令清单与 `tests/test_oauth_only.py` 回归。
+- **OAuth onboarding 方案二（2026-12-30，张子玄确认）**：新增 `scripts/bootstrap.py --auto-login --json`（initialize → 短授权卡 → OAuth login → 复检；state=ready/needs_auth/authorizing/authorized；取消/超时/失败 exit 0 不阻断；取消/超时后 10 分钟保护不自动反复弹，`--retry` 才重试）；`initialize.py` 新增统一 `onboarding`（required/headline/cta/benefits/fallback，benefits 用模糊口径 + 权益入口 `https://platform.dknowc.cn/auth/#/login`）并缩短 `guide_message`；删除“先说明→等用户确认→下一轮才 login”旧规则与话术；能力咨询只显示卡不弹、已授权不重复弹、不检索也可答的任务不强制授权；OAuth-only/C9/DOC-01/token 移除/内核 1.0.11 保持。
+- **内核统一 1.0.11（2026-12-30 复审）**：`scripts/render_trace_html.py` 整文件换为 trace-report 正式 1.0.11（238,056 B / `508d57f6…`；官方包 `a39c3646…` / 303,983 B / 18 文件）；`--contract` → `kernel_version=1.0.11`、`compat.since=1.0.5`；其余 4 个内核脚本同 1.0.10 rev4。
+- **DW-0624 · OAuth 超时提示**：`scripts/oauth.py` 授权等待超时的报错补「超时后需重新发起登录：python3 scripts/oauth.py login（旧授权链接已失效）」。
+- **DW-0580 · 全文兜底时效标注**：`--file` 命中已过执行期/已废止文件时，`版本状态`/`时效状态` 统一写人读标签（如 `已失效或废止`，不再留 `EXPIRED_OR_REPEALED` 原码），`核验` 与 `_tax.validity_notice` 明确提示「已过执行期，不得据此答现行口径」。
+- **DW-0583 · OAuth 刷新态误判未登录**：`oauth.is_logged_in()` 改为「access 有效或持有 refresh_token」即 `logged_in=true`（新增 `refreshable`）；`initialize.py` 在 `resolve_auth()` 之后取 OAuth 摘要（自动刷新后不再报 `logged_in:false`）；`auth.py` 对「过期且刷新失败」给专门提示（先 `refresh` 再 `login`）。
+- **DW-0586 · 个人所得税法 2018 修正版选版**：`tax_search --file` 支持标题尾部「（YYYY年修正/修订）」后缀（去后缀查 policy-filter、按去后缀标题打分）；`pick_copy` 成文日期分不再封顶，同标题多版本优先最新修正版（`中华人民共和国个人所得税法` → 2018-08-31 版，不再落 2011 版）。
+- **DW-0597 · 征求意见材料错标现行有效**：标题含「征求意见」的材料统一标 `征求意见（非现行有效）`；`verify_claims.py` 遇该状态不得作现行依据。
+- **DW-0607 · initialize 版本自检**：输出 `update` 字段（`checked/source/current_version/latest_version/update_available/download_url/install_doc/message/reason`），读平台技能目录 + 本地 SKILL.md version，24h 缓存、3s 超时、失败静默 `checked=false`、`DKNOWC_UPDATE_CHECK=0` 可关；不自动下载替换。
+- **DW-0613 · 参数约定与文档对齐**：`source_cards.py` / `verify_claims.py` 增加 `--run`（与 `--out` 等价、二选一）；`reference/websearch-fallback.md` 阶段二命令改 `--query`（不再用位置参数）；`reference/capability-layer.md` 的 `--as_of` 改 `--as-of`。
+- **DW-0614 · 默认标签族围栏**：未传 `--policy-labels` 时 `tax_search.py` 按提问关键词推断税务族/社保族标签（`_tax.policy_labels_inferred`）；推断标签 0 命中自动补发一次无标签检索并留痕（`policy_labels_fallback`），避免「个人所得税专项附加扣除标准」落到银行考试公告。**真无标签检索 / A/B 对照须加 `--no-auto-labels`**（禁用自动推断）；`reference/retrieval-v2.md`、`troubleshooting.md`、`SKILL.md` 同步。
+- **DW-0619 · 同批废止联动**：`tax_search.py` 新增 `apply_repeal_relations()`：同批材料原文写明「《…》（2023年第1号）同时废止」时，把命中的同批旧件改标 `已失效或废止` 并在 `时效依据` 留原句（`_tax.validity_cross`）。**匹配改为完整规范化文号命中或标题（含去机关前缀）命中，且同 (年,序号) 保留多候选**；不能仅凭 year+num，宁可不标也不跨机关误标（2026-12-30 复核）。
+- **DW-0623 · 补查放宽 + 地域无本地口径提示**：`enrich_validity_status` 增加「去部委前缀」重试（2026 年第 9/11 号公告补到状态，filled 5→7）；`--service-area` 且本地口径 0 篇时 `_tax.region_notice` 明确写「XX 无专门本地口径文件」并给出各类计数（全国适用/其他地区）与作答要求。
+- **DW-0627 · 年终奖适用年度**：`calc_tax.py --mode bonus` 增加 `tax_year` 与 `tax_year_basis`（月度税率表依据 + 2023 年第 30 号公告执行至 2027-12-31）。
+- **DW-0596 · 引用弹窗原文依据（随正式内核 1.0.11 收编）**：内核 1.0.11 将「原文依据·被引句」改为从来源原文摘录按相似度定位（阈值 `_CITE_SIM_MIN=0.30`），无/低匹配不拿来源首句冒充；税务线此前无对应实现，本次随单源内核补齐，未私有改渲染。非本线：DW-0576（公文写作）、DW-0604（法律/可信搜索）。
+- **验证（2026-12-30 复核 + C9/DOC-01/S11/自动授权整改）**：23 个测试文件，`python3 -m unittest discover -s tests` → **209 tests OK**（skipped=6；asset repo 快照无 package/tools，相关 2 文件按设计跳过）；`tests/test_oauth_auth.py` 49/49；`tests/test_oauth_only.py` 8/8；`tests/test_bootstrap.py` 7/7；`check_release` GATE-PASS；`compileall` 通过。
+
 ## v1.1.0（2026-12-25，内核 1.0.10 rev4；OAuth 话术定稿 + input-capture 补齐）
 
 - **外部网页清洗 + 12366 咨询答复降级（2026-12-25 实测反馈）**：新增 `web_clean.py`、`tax_report_input.py`。

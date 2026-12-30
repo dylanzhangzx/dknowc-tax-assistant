@@ -3,9 +3,9 @@
 
 宿主应用（WorkBuddy 等）的会话进程可能读不到用户 shell 环境变量——启动早于
 key 写入，或宿主安全更新后不再加载 shell 导出变量（WorkBuddy 5.5.3 实测持续
-读不到）。因此 Key 持久化统一落在本机专用配置文件（XDG 规范路径），脚本直读
-文件，避免误报缺失、触发不必要的手机号验证码引导，也免去"写完 key 必须重启
-宿主"的限制。读取顺序：进程环境变量 → 专用配置文件（两处均无则视为未配置）。
+读不到）。因此既有 Key 统一从本机专用配置文件读取（XDG 规范路径），脚本直读
+文件，避免误报缺失、触发不必要的开通引导。读取顺序：进程环境变量 → 专用配置文件
+（两处均无则视为未配置）。新用户不再走 Key 落盘，统一通过 OAuth 开通。
 不读取、不写入、不改写任何 shell 配置文件（如 ~/.zshrc）。key 仅在本机解析并用于
 调用深知接口，不写入任何其他位置，不随公开包分发。
 """
@@ -24,8 +24,8 @@ KEY_FILE_NAME = "api_key"
 def api_key_file_path() -> Path:
     """Key 专用配置文件路径。跨平台：macOS/Linux 用 ~/.config/dknowc/api_key，Windows 用 %APPDATA%/dknowc/api_key。
 
-    2026-11-06 审核修复：支持 DKNOWC_CONFIG_DIR 覆盖基目录——与注册脚本
-    register_key.mjs 的解析口径对齐，否则注册写入 DKNOWC_CONFIG_DIR/api_key 而
+    2026-11-06 审核修复：支持 DKNOWC_CONFIG_DIR 覆盖基目录——与鉴权解析口径对齐，
+    避免既有 Key 文件写入 DKNOWC_CONFIG_DIR/api_key 而
     本模块仍读 ~/.config/dknowc/api_key，两端错位。
     """
     override = os.environ.get("DKNOWC_CONFIG_DIR", "").strip()

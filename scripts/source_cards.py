@@ -346,13 +346,17 @@ def main() -> int:
     parser.add_argument("--input", required=True, help="检索结果 JSON")
     parser.add_argument("--profile", help="问题画像 JSON（读取 jurisdiction / tax_types）")
     parser.add_argument("--out", help="运行目录（会话工作区）；与 --output 文件名一起用")
+    parser.add_argument("--run", help="运行目录（已存在；与 --out 同义的文档别名）")
     parser.add_argument("--output", default="tax_source_cards.json",
                         help="输出文件名（配合 --out）或显式输出路径（不得指向 Skill 安装目录）")
     args = parser.parse_args()
+    if args.out and args.run:
+        parser.error("--out 与 --run 只能二选一")
+    run_dir_path = args.out or args.run
 
     try:
         payload = json.loads(
-            run_dir.resolve_run_input(args.input, args.out).read_text(encoding="utf-8")
+            run_dir.resolve_run_input(args.input, run_dir_path).read_text(encoding="utf-8")
         )
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         parser.error(f"输入不可读：{exc}")
@@ -360,14 +364,14 @@ def main() -> int:
     if args.profile:
         try:
             profile = json.loads(
-                run_dir.resolve_run_input(args.profile, args.out).read_text(encoding="utf-8")
+                run_dir.resolve_run_input(args.profile, run_dir_path).read_text(encoding="utf-8")
             )
             question_jurisdiction = str(profile.get("jurisdiction") or "")
         except (OSError, json.JSONDecodeError, ValueError) as exc:
             parser.error(f"profile 不可读：{exc}")
 
     try:
-        out = run_dir.resolve_write_target(args.output, args.out)
+        out = run_dir.resolve_write_target(args.output, run_dir_path)
     except ValueError as exc:
         parser.error(str(exc))
     out.parent.mkdir(parents=True, exist_ok=True)

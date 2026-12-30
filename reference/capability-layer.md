@@ -23,7 +23,7 @@ tax_answer.txt → HTML
 ```bash
 python3 {baseDir}/scripts/question_profile.py \
   --question "2026年北京市大兴区小规模纳税人月销售额10万元以下还免征增值税吗？" \
-  --as_of 2026-11-10 \
+  --as-of 2026-11-10 \
   --out ./runs/20261120-B01-1 --output tax_question_profile.json
 ```
 

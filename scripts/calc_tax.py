@@ -41,6 +41,7 @@ from run_paths import ensure_utf8_stdio
 
 import argparse
 import json
+from datetime import date
 from decimal import Decimal, DecimalException, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Dict, Optional
 
@@ -182,6 +183,9 @@ def build_result(args: argparse.Namespace) -> Dict[str, Any]:
             "formula": f"{money(args.bonus)} × {_pct(rate)} − {money(quick)}",
             "warning": warning,
             "critical_points": critical,
+            "tax_year": str(date.today().year),
+            "tax_year_basis": "全年一次性奖金单独计税（财政部 税务总局公告 2023 年第 30 号，执行至 2027-12-31）；"
+                              "税率表为按月换算后的综合所得税率表（月度税率表）",
             "note": "全年一次性奖金单独计税（财政部 税务总局公告 2023 年第 30 号，执行至 2027-12-31）；"
                     "也可选择并入当年综合所得，本工具仅算单独计税口径。",
         }

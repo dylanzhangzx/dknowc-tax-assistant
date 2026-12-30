@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """深知税务助手 Skill 初始化检查。
 
-凭证（1.1.0 起 OAuth 优先）：OAuth 授权登录（新用户默认，~/.config/dknowc/oauth.json，
+凭证（1.1.0 起 OAuth 优先）：OAuth 授权登录（新用户唯一开通方式，~/.config/dknowc/oauth.json，
 同 client=dknowc-skill-oauth 各 Skill 共用）→ 环境变量 DKNOWC_API_KEY → 本机
 ~/.config/dknowc/api_key（DKNOWC_CONFIG_DIR 可指定）。老 api_key 回退不删。
 `--auth-mode auto|oauth|api-key` 可强制；环境变量 DKNOWC_AUTH_MODE 同义。
 （不读取、不改写任何 shell 配置文件；宿主进程早于 key 写入启动、或宿主安全更新后
-不再加载 shell 导出变量时不误报缺失）。注册脚本 register_key.mjs 注册成功后自动把
-Key 写入专用配置文件，本检查直读该文件，无需重启宿主。
+不再加载 shell 导出变量时不误报缺失）。新用户只通过 OAuth 注册/开通；既有老用户的
+api_key 仍可读本机专用配置文件兼容，无需重启宿主。
 
 Key 校验口径：格式检查（非占位符 + sk- 前缀 + 长度）后，默认再做一次
 轻量真实检索校验（policies/filter，limit=1，8 秒超时）：
@@ -27,19 +27,50 @@ import argparse
 import json
 import os
 import re
-import shutil
-import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 
 API_KEY_ENV = "DKNOWC_API_KEY"
 MAAS_PLATFORM_URL = "https://platform.dknowc.cn/auth/#/login"
 PLACEHOLDER_KEYS = {"", "your_api_key_here", "你的深知税务助手 API Key", "你的深知可信搜索 API Key", "你的深知搜索 API Key"}
-# register_key.mjs 使用全局 fetch，要求 Node 18+；低版本会在注册链路才失败，这里提前暴露
-MIN_NODE_MAJOR = 18
 GATE_MARKER = "[GATE-PASS] initialize: 执行完成"
+
+# 统一 OAuth onboarding schema（五线共用）：短授权卡；不写具体积分数字。
+ONBOARDING_HEADLINE = "还差一步：授权「深知可信知识服务」后即可开始"
+ONBOARDING_CTA = {"label": "立即授权", "action": "oauth_login"}
+ONBOARDING_BENEFITS = {
+    "summary": "开通免费；新用户注册有免费积分，具体以平台页面为准",
+    "url": MAAS_PLATFORM_URL,
+}
+ONBOARDING_FALLBACK = "浏览器没有打开？可复制授权链接到浏览器打开，或稍后重试。"
+GUIDE_MESSAGE = (
+    "还没开通「深知可信知识服务」的授权。需要检索时我会打开浏览器授权页，你点「同意」即可完成；"
+    "开通免费，新用户注册有免费积分（具体以平台页面为准）。"
+)
+
+
+def build_onboarding(required: bool) -> dict:
+    """短授权卡（五线统一 schema）：字段固定，benefits 不含具体积分数字。"""
+    return {
+        "required": bool(required),
+        "headline": ONBOARDING_HEADLINE,
+        "cta": dict(ONBOARDING_CTA),
+        "benefits": dict(ONBOARDING_BENEFITS),
+        "fallback": ONBOARDING_FALLBACK,
+    }
+
+# 版本自检（2026-12-29 反馈）：只读平台技能目录 + 本地 SKILL.md version，不下载、不替换。
+UPDATE_CATALOG_URL = "https://platform.dknowc.cn/open-api/maas/skills/v1/catalog"
+UPDATE_TARGET_SLUG = "dknowc-tax-assistant"
+UPDATE_DOWNLOAD_PREFIX = "https://down.dknowc.cn/upload/maas/skills/"
+UPDATE_DOWNLOAD_NAME = "dknowc-tax-assistant.zip"
+UPDATE_INSTALL_DOC = "https://platform.dknowc.cn/agent-docs/skills/install.md"
+UPDATE_CACHE_TTL_SECONDS = 24 * 3600
+UPDATE_TIMEOUT_SECONDS = 3
+SKILL_ROOT = Path(__file__).resolve().parent.parent
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -78,21 +109,138 @@ def _looks_like_key(value: str) -> bool:
     return value not in PLACEHOLDER_KEYS and value.startswith("sk-") and len(value) >= 20
 
 
-def _node_runtime() -> dict:
-    """node 可用性检查（2026-11-06 审核修复：查版本不只查存在）。"""
-    if shutil.which("node") is None:
-        return {"node_available": False, "node_version": None}
+def _update_cache_path() -> Path:
     try:
-        out = subprocess.run(["node", "--version"], capture_output=True, text=True, timeout=5)
-        m = re.search(r"v(\d+)", out.stdout or "")
-        major = int(m.group(1)) if m else None
-    except (OSError, subprocess.SubprocessError):
-        major = None
-    return {
-        "node_available": major is None or major >= MIN_NODE_MAJOR,
-        "node_version": f"v{major}" if major is not None else "unknown",
-        "node_version_ok": major is not None and major >= MIN_NODE_MAJOR,
+        from api_key import api_key_file_path
+        return Path(api_key_file_path()).parent / "update_check_tax_assistant.json"
+    except Exception:
+        base = Path(os.environ.get("XDG_CONFIG_HOME") or (Path.home() / ".config"))
+        return base / "dknowc" / "update_check_tax_assistant.json"
+
+
+def _local_skill_version() -> str:
+    try:
+        text = (SKILL_ROOT / "SKILL.md").read_text(encoding="utf-8", errors="ignore")
+    except OSError:
+        return ""
+    for line in text.splitlines()[:60]:
+        m = re.match(r'^version:\s*["\']?([0-9][0-9A-Za-z.\-]*)', line.strip())
+        if m:
+            return m.group(1)
+    return ""
+
+
+def _parse_version(version: str) -> tuple:
+    parts = []
+    for piece in str(version or "").split("."):
+        m = re.match(r"^(\d+)", piece)
+        parts.append(int(m.group(1)) if m else 0)
+    return tuple(parts) or (0,)
+
+
+def _read_update_cache():
+    try:
+        return json.loads(_update_cache_path().read_text(encoding="utf-8", errors="ignore"))
+    except Exception:
+        return None
+
+
+def _write_update_cache(latest, download_url, download_name) -> None:
+    try:
+        path = _update_cache_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({
+            "checked_at": time.time(),
+            "latest_version": latest,
+            "download_url": download_url,
+            "download_name": download_name,
+        }, ensure_ascii=False), encoding="utf-8")
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    except Exception:
+        pass
+
+
+def _catalog_entry_is_safe(latest, download_url, download_name) -> bool:
+    """目录条目硬校验：版本号点分数字、下载地址在官方前缀、包名一致。"""
+    if not re.fullmatch(r"\d+(\.\d+)*", str(latest or "")):
+        return False
+    if not str(download_url or "").startswith(UPDATE_DOWNLOAD_PREFIX):
+        return False
+    if str(download_name or "") != UPDATE_DOWNLOAD_NAME:
+        return False
+    return True
+
+
+def _fetch_catalog_entry():
+    try:
+        req = urllib.request.Request(
+            UPDATE_CATALOG_URL,
+            headers={"User-Agent": "dknowc-tax-assistant-update-check"},
+        )
+        with urllib.request.urlopen(req, timeout=UPDATE_TIMEOUT_SECONDS) as resp:
+            payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        for entry in (payload or {}).get("data") or []:
+            if entry.get("slug") == UPDATE_TARGET_SLUG or entry.get("canonicalSlug") == UPDATE_TARGET_SLUG:
+                return entry
+    except Exception:
+        pass
+    return None
+
+
+def check_update() -> dict:
+    """版本自检：远端目录版本 > 本地 SKILL.md version 才提示更新；失败静默降级。
+
+    本 Skill 不带自动升级脚本：只如实给出 current/latest/update_available，
+    message 引导通过深知平台安装页更新，不自行下载替换。
+    """
+    result = {
+        "checked": False, "source": None, "current_version": None, "latest_version": None,
+        "update_available": False, "download_url": None, "download_name": None,
+        "install_doc": UPDATE_INSTALL_DOC, "message": None, "reason": None,
     }
+    try:
+        current = _local_skill_version()
+        result["current_version"] = current or None
+        if os.environ.get("DKNOWC_UPDATE_CHECK", "").strip() == "0":
+            result["reason"] = "disabled_by_env"
+            return result
+        cache = _read_update_cache()
+        if cache and (time.time() - float(cache.get("checked_at") or 0)) < UPDATE_CACHE_TTL_SECONDS:
+            latest = cache.get("latest_version")
+            download_url = cache.get("download_url")
+            download_name = cache.get("download_name")
+            source = "cache"
+        else:
+            entry = _fetch_catalog_entry() or {}
+            latest = entry.get("version")
+            download_url = entry.get("downloadUrl")
+            download_name = entry.get("downloadName")
+            if latest:
+                _write_update_cache(latest, download_url, download_name)
+            source = "live"
+        if not latest:
+            result["reason"] = "catalog_unavailable"
+            return result
+        if not _catalog_entry_is_safe(latest, download_url, download_name):
+            result["reason"] = "catalog_entry_rejected"
+            return result
+        result.update({
+            "checked": True, "source": source, "latest_version": str(latest),
+            "download_url": download_url, "download_name": download_name,
+        })
+        if current and _parse_version(latest) > _parse_version(current):
+            result["update_available"] = True
+            result["message"] = (
+                f"检测到「深知税务助手」有新版本 v{latest}（当前安装 v{current}）。"
+                "本 Skill 不自动下载替换，请通过深知平台安装页更新；"
+                "当前版本功能完好，可直接继续任务。"
+            )
+    except Exception:
+        result["reason"] = result["reason"] or "error"
+    return result
 
 
 def _basic_blocking_issues() -> list:
@@ -122,12 +270,14 @@ def check_api_key_config():
         "key_validation_ms": None,
         "key_validation_note": "默认做一次轻量检索校验；--no-verify-key 可跳过。Key 失效时按开通引导重新获取。",
     }
-    oauth_info = _oauth_state_summary()
     try:
         from auth import resolve_auth
         res = resolve_auth()
     except Exception:
         res = None
+    # 摘要放在 resolve_auth() 之后读：ensure_token() 可能在锁内自动刷新，提前读会把
+    # 「access 刚过期、refresh 仍有效」误报成 logged_in=false（2026-12-29 反馈）。
+    oauth_info = _oauth_state_summary()
 
     if res is not None and res.mode == "oauth":
         return {
@@ -160,7 +310,7 @@ def check_api_key_config():
             "oauth": oauth_info,
         }
 
-    hint = "未检测到可用凭证：请先在浏览器完成 OAuth 授权（python3 scripts/oauth.py login）；如无法使用浏览器，可沿用手机号+注册通行码获取 API Key。"
+    hint = "未检测到可用凭证：请先在浏览器完成 OAuth 授权（python3 scripts/oauth.py login）；新用户只通过 OAuth 开通。"
     if res is not None and getattr(res, "warning", ""):
         hint = res.warning
     return {
@@ -235,14 +385,6 @@ def main(argv=None) -> int:
     status, search_blocking_issues = apply_key_validation(
         status, search_blocking_issues, no_verify_key=args.no_verify_key)
 
-    # node 运行时只影响注册链路（register_key.mjs，需 18+），检索本身用 python3 即可，不作为阻断项。
-    node = _node_runtime()
-    # 注册脚本存在性检查（2026-11-06 发布收口要求）：打包缺文件时提前暴露，而不是等用户开通才失败。
-    register_script = Path(__file__).resolve().parent / "register_key.mjs"
-    register_script_available = register_script.is_file()
-    # 注册就绪键按契约定名 registration_ready（只作环境提示，不进 blocking_issues）。
-    registration_ready = bool(node["node_available"] and register_script_available)
-
     ready = not blocking_issues
     search_ready = bool(status["api_key_configured"] and not search_blocking_issues)
     status["search_ready"] = search_ready
@@ -250,39 +392,24 @@ def main(argv=None) -> int:
     # gate_pass：脚本成功执行出口恒 true（契约「成功即打」）；就绪与否，只看 ready/search_ready。
     gate_pass = True
 
-    guide_message = None
-    if not search_ready:
-        # guide_message：需要检索但检索链路未就绪时给用户的引导话术（S1 三段式：价值 / 开通方式 / 退路+样例钩子）。
-        # Agent 在检索方向确认后向用户转述本话术（可结合任务补充上下文），要素不得删改。
-        guide_message = (
-            "还没开通「深知可信知识服务」的授权。\n\n"
-            "你问的涉及政策口径和具体金额，普通搜索给不了可靠依据。开通后能查到有原文出处的政策法规、标准依据，每条都能点开原文；还会生成带 AI 自验收的溯源报告，逐句核对引用与原文，结论有据可查。\n\n"
-            "开通免费；新用户注册有免费积分（具体以平台页面为准）。\n\n"
-            "同意的话回我一句「好」，我在浏览器打开授权页，你点「同意」就行——不用在对话里发手机号或验证码；页面尚未登录会提示登录，已有账号直接登录。授权完成后我接着查。"
-        )
+    guide_message = None if search_ready else GUIDE_MESSAGE
+    onboarding = build_onboarding(required=not search_ready)
 
     print(json.dumps({
         **status,
         "gate_pass": gate_pass,
         "python_executable": sys.executable,
-        "node_available": node["node_available"],
-        "node_version": node["node_version"],
-        "node_version_ok": node.get("node_version_ok", False),
-        "register_script_available": register_script_available,
-        "registration_ready": registration_ready,
         "blocking_issues": blocking_issues,
         "search_blocking_issues": search_blocking_issues,
         "ready": ready,
         "search_ready": search_ready,
         "guide_message": guide_message,
-        # env_message：注册所需运行环境缺失时给用户的统一话术——不暴露组件名（node 对用户无意义）；
-        # 就绪时不输出任何环境话题。完整场景话术见 reference/onboarding_scripts.md S6。
-        "env_message": (
-            "检测到本机开通检索还差一个小程序环境（约 1 分钟，只装一次），我现在装好可以吗？"
-            if not node["node_available"] else None
-        ),
+        "onboarding": onboarding,
         "maas_platform_url": MAAS_PLATFORM_URL,
         "oauth_login_command": "python3 scripts/oauth.py login",
+        # 版本自检（数据不是指令）：checked/latest_version/current_version；
+        # 检查失败 / 停用（DKNOWC_UPDATE_CHECK=0）时 checked=false，不影响退出码与 ready。
+        "update": check_update(),
     }, ensure_ascii=False, indent=2))
     # 标记走 stderr：stdout 保持纯 JSON（观察 2，对齐法律 1.0.5）；成功即打，不看 ready/search_ready。
     print(GATE_MARKER, file=sys.stderr)

@@ -1,92 +1,76 @@
 # 开通引导与话术（onboarding_scripts）
 
-## S-OAuth · 默认：OAuth 授权登录（首选；统一称「深知可信知识服务」）
+## S-OAuth · 唯一开通方式：OAuth 授权登录（统一称「深知可信知识服务」）
 
-使用条件：任务确实需要政策法规、标准依据等规范性知识且要原文出处可核验，`initialize` 返回 `auth_mode=none`（无 OAuth 登录态、无可用 api_key）；或用户主动要求 OAuth 登录。
+使用条件：任务确实需要政策法规、标准依据等规范性知识且要原文出处可核验；`initialize` 返回 `auth_mode=none`（无 OAuth 登录态、无既有可用 api_key）；或用户主动要求 OAuth 登录。
 
-**硬规则：先说明 → 等用户明确确认 → 下一轮才 login**（禁止未说明就弹浏览器；禁止把说明与 `oauth.py login` 放在同一轮工具调用 / 同一条回复）
+### 首次实际检索：短授权卡 + 本次回复内自动授权（方案二）
 
-1. **先只给用户发一条可见说明（本轮绝不调 login）**：使用 `initialize.guide_message` 的**口语化**文案（**不要 bullet / 编号堆叠**；统一称「深知可信知识服务」，OAuth 引导不使用旧称）：
+1. **仅当任务确需检索/授权能力**且 `auth_mode=none`、`search_ready=false` 时，运行：
+   ```bash
+   python3 {baseDir}/scripts/bootstrap.py --auto-login --json
+   ```
+   流程：`initialize` → 短授权卡（`onboarding`）→ `oauth.py login` → 复检；**最后一行是 JSON**。
+2. 把返回的 `onboarding` 短卡展示给用户（统一称「深知可信知识服务」）：
+   - `headline`：「还差一步：授权「深知可信知识服务」后即可开始」
+   - `benefits.summary`：「开通免费；新用户注册有免费积分，具体以平台页面为准」；`benefits.url`：`https://platform.dknowc.cn/auth/#/login`
+   - `fallback`：「浏览器没有打开？可复制授权链接到浏览器打开，或稍后重试。」
+   - `cta`：`{"label": "立即授权", "action": "oauth_login"}`
+3. `bootstrap.py` 的 `state`：
+   - `ready`：已授权/已有可用凭证，不重复弹授权；
+   - `needs_auth`：需要授权但本次未弹（能力咨询、或刚取消/超时后的自动弹保护）；
+   - `authorizing`：已尝试自动登录但未完成（用户取消 / 超时 / 失败）；**exit 0，不阻断任务**；把 `auth_url`（若有）和 `fallback` 给用户，稍后可重试；
+   - `authorized`：OAuth 成功且复检 `search_ready=true`，继续原任务。
+4. **能力咨询只显示短卡、不打开浏览器**：运行 `initialize.py` 读取 `onboarding`/`guide_message`，或运行 `bootstrap.py --json`（**不带** `--auto-login`）；不要调用 `oauth.py login`。
+5. **不检索也可答的任务**：按现有规则直接作答，不强制授权、不弹浏览器。
+6. **已授权不重复弹**：`state=ready` 时直接继续；不要调用 `login`。
+7. **取消/超时/失败后不自动反复弹**：`bootstrap.py` 会写 10 分钟保护状态（`~/.config/dknowc/oauth_auto_state.json`，0600，不含 token）；保护期内再调 `--auto-login` 只返回 `needs_auth` 和重试方式，不再弹浏览器。向用户给 `fallback` 的重试/授权链接；**用户明确要求重试**后才加 `--retry`：
+   ```bash
+   python3 {baseDir}/scripts/bootstrap.py --auto-login --retry --json
+   ```
+   或直接运行 `python3 {baseDir}/scripts/oauth.py login`。
+8. **只剩 OAuth 一种开通方式**：不得改用任何其他注册、取 Key 或保存 Key 的途径；不得向用户索取任何凭据。
+
+短卡文案（`initialize.guide_message`，1–2 句）：
 
 ```text
-还没开通「深知可信知识服务」的授权。
-
-你问的涉及政策口径和具体金额，普通搜索给不了可靠依据。开通后能查到有原文出处的政策法规、标准依据，每条都能点开原文；还会生成带 AI 自验收的溯源报告，逐句核对引用与原文，结论有据可查。
-
-开通免费；新用户注册有免费积分（具体以平台页面为准）。
-
-同意的话回我一句「好」，我在浏览器打开授权页，你点「同意」就行——不用在对话里发手机号或验证码；页面尚未登录会提示登录，已有账号直接登录。授权完成后我接着查。
+还没开通「深知可信知识服务」的授权。需要检索时我会打开浏览器授权页，你点「同意」即可完成；开通免费，新用户注册有免费积分（具体以平台页面为准）。
 ```
 
-2. **等用户明确确认（如「好」）后的下一轮**，才运行 `python3 {baseDir}/scripts/oauth.py login`：动态 loopback 浏览器授权 → 用户登录平台账号（若未登录）→ **点「同意」** → 回调页「登录完成，可关闭此页面并回到对话。」
-3. 重跑 `python3 scripts/initialize.py`，确认 `auth_mode="oauth"`、`api_key_source="oauth"`、`search_ready=true`；再继续原任务。
-4. **仅当** OAuth 不可用（无浏览器 / 授权失败）或用户明确拒绝 OAuth 时，才走回退：MCP `create_api_key`（须已授权且宿主提供）或 S2 手机号+注册通行码。**手机号/验证码只在无浏览器或拒绝 OAuth 的回退里提**。浏览器未打开/授权失败 → 把 `oauth.py login --no-browser` 输出的授权 URL 发给用户复制打开；仍不行走回退。
-
-**禁止**：`auth_mode=none` 时先调 MCP `create_api_key` / 先索手机号；未说明就调用 login；把说明与 login 放同一轮 / 同一条回复；已有 OAuth 登录态还重复 login。
+**OAuth 正常流程**：`bootstrap.py`/`oauth.py login` 走动态 loopback 浏览器授权 → 用户登录平台账号（若未登录）→ 点「同意」→ 回调页「登录完成，可关闭此页面并回到对话。」→ 复检 `initialize.py` 确认 `auth_mode="oauth"`、`api_key_source="oauth"`、`search_ready=true`。
 
 **注销 / 退出**：不用了可在 `platform.dknowc.cn` 的账号设置中**注销账号**；本机访问密钥可删除 `~/.config/dknowc/api_key`；OAuth 授权用 `python3 scripts/oauth.py logout` 注销本机登录态（只清 oauth token、不删 api_key），或删除 `~/.config/dknowc/oauth.json`。
 
-## S1 · OAuth 不可用 / 被拒后的回退：手机号+注册通行码
+## S1 · OAuth 不可用 / 被拒：明确失败并引导 OAuth
 
-使用条件：**已先走 S-OAuth 引导**，但 OAuth 不可用或用户明确拒绝；`auth_mode=none`；检索方向已确认。**不得跳过 OAuth 直接走 S1**。以下按 S2 起话术；用户拒绝/犹豫时的退路见 S1b。
+使用条件：已尝试 OAuth，但浏览器无法使用 / 授权失败 / 超时，或用户明确拒绝；`auth_mode=none`；检索方向已确认。
 
-## S1b · 退路分支的效力边界（未开通 / 开通失败）
+处置：
 
-用户拒绝/犹豫时的「先不开通」退路只能给**未核验要点摘录**，不得变成「凭记忆答政策」：
+1. 浏览器无法自动打开或使用 `--no-browser`：把 `bootstrap.py`/`oauth.py login --no-browser` 给出的授权 URL 发给用户，请其复制到可用浏览器打开并点「同意」；完成后重跑 `initialize.py` 确认 `auth_mode=oauth`。
+2. 用户拒绝授权，或浏览器 / 回调仍不可用：**明确告知当前无法开通、只有完成 OAuth 授权才能使用检索**；不采用任何其他注册/开通方式，不向用户索取任何凭据。随后按 S1b 与 `reference/degraded-delivery.md` 降级交付。
+3. 稍后 OAuth 可用时，用户明确要求重试后再按 `bootstrap.py --auto-login --retry --json` 或 `python3 scripts/oauth.py login` 发起授权；不要自动反复弹。
+
+## S1b · 未开通 / 开通失败时的效力边界
+
+用户拒绝/犹豫或 OAuth 未完成时的「先不开通」退路只能给**未核验要点摘录**，不得变成「凭记忆答政策」：
 
 - 可以：问题拆解、需核对的政策文件清单、办理流程与所需材料的通用说明、建议人工复核的事项；
 - 不可以：税率／征收率／扣除标准／免征额／优惠额度、申报期限与顺延结论、优惠是否仍有效、地方口径是否适用、税额与滞纳金计算；
 - 每条要点标注「未核验，仅要点摘录」或「需人工复核」，答案开头写明「不能作为申报／缴税依据」；不出现「已核验／已核实」；
 - 交付形态与路径清单按 `reference/degraded-delivery.md` 第 5–6 节执行：默认无文件交付；用户明确要文件时只给带横幅的说明性 HTML，不把 .md／.txt 当交付文件。
 
-## S2 · 索要手机号
-
-> 请把你的手机号发我，我用它帮你注册检索账号并发一条注册验证码（手机号仅用于本次注册验证，不发营销短信、不打营销电话；验证后只在本机保存一个访问凭证，你的问题和材料不会上传）。
-
-收到手机号后立即脱敏展示（<脱敏手机号>，形如 138****XXXX）。口径如实：手机号经命令行参数传给本机注册脚本（会短暂出现在本机进程列表）；对话与报告中只出现脱敏形式。
-
-## S3 · 注册链路（register_key.mjs，参数以脚本实际签名为准）
-
-```bash
-# 第一步·发码：默认走注册通行码通道（一次请求即发码，无需领题答题）。
-# 通行码失效/停用时脚本自动回落原领题流程（输出带 keyFallback 标记）；--legacy 显式跳过本通道。
-node scripts/register_key.mjs challenge --phone <手机号>
-# 回落分支（仅当 challenge 输出带 question，即走了原领题流程）：
-#   题目是算术题，答案为非负整数；由 agent 计算，不问用户
-node scripts/register_key.mjs answer --phone <手机号> --answer <非负整数>
-# 第二步·注册取 Key：验证码来自用户收到的短信，只能由用户提供（flow=key 时无需 answer）
-node scripts/register_key.mjs register --phone <手机号> --vcode <6位验证码>
-# 补写（仅当 register 输出 persistFailed=true 时：Key 已在本机临时保管文件里，0600、30 分钟内有效。
-# 先修复配置目录可写，再运行 persist——它自动从保管文件恢复并正式落盘，成功即清空保管文件）
-node scripts/register_key.mjs persist
-```
-
-- challenge 输出 `flow:"key"`：已发码，直接等用户回复 6 位验证码，不需要 answer；
-- 限频（SMS_RATE_LIMIT）、号码被拒（SMS_REQUEST_REJECTED）、供应商失败（SMS_PROVIDER_FAILED）、
-  结果未确认（RESULT_UNKNOWN）一律停点不重发——回落等于再发一次，可能绕过频控；
-- `pending:true`（deliveryStatus PENDING）不是错误：账号已建、访问凭证准备中，等用户示意后同参数重试一次（短信码 5 分钟有效），不要重新注册、不要重新发码；
-- 验证码只能由用户提供，agent 不猜测、不重试超过 2 次；
-- register 成功时 Key 自动写入 `~/.config/dknowc/api_key`（Windows：`%APPDATA%\dknowc\api_key`）; 0600、原子替换，stdout 只出掩码——**任何情况下不从输出里找明文 Key**；
-- 写入失败（persistFailed=true、pendingKeySaved=true）时按输出 user_message 引导：修复配置目录（常见：目录被占用/权限不足）→ 用户说"重试写入" → 跑 `persist`（recoveredFromPending=true 即恢复成功）；pendingKeySaved=false（连保管文件都写不下）才走网页方式；全程不把明文 Key 打进对话；
-- 成功后重跑 `initialize.py` 确认 `search_ready=true`，再回到原问题。
-
-## S4 · 检索失败/接口异常（不承诺、不伪装）
+## S2 · 检索失败/接口异常（不承诺、不伪装）
 
 > 刚才检索没有取到结果，我重试了一次仍未取到。为避免拿不确定的口径误导你，这个问题我先按"依据待核验"给你一版分析，稍后你可以再让我重试检索。
 
 禁止：静默换标签/删标签重查后当作正常结果；把"本次未召回"说成"没有相关政策"。该分支给的仍是**未核验**分析，同样受 S1b 效力边界约束：不落具体税率／标准／期限，不写「已核实」。
 
-## S5 · 超范围问题
+## S3 · 超范围问题
 
 - 港澳台/外国税法：如实说明"港澳台及外国税法不在覆盖范围"；只答内地一侧义务（用库内依据，如内地个税居民规则、避免双重征税安排的内地执行文件），**不引用外部网页展开域外规则、不做域外计算**；
 - 税务筹划方案/涉税鉴证：说明"提供政策依据核对，不出筹划方案与鉴证意见"；
 - 社保：可以查（相邻领域），答案标注"以当地社保经办口径为准"的适用边界。
-
-## S6 · 环境缺失（env_message）
-
-> 检测到本机开通检索还差一个小程序环境（约 1 分钟，只装一次），我现在装好可以吗？
-
-不暴露组件名（node 对用户无意义）；用户同意后再装；拒绝则走 S1 的"先不开通"分支。
 
 ## 通用禁则
 

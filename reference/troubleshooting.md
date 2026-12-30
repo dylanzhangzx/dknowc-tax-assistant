@@ -4,7 +4,7 @@
 
 | 症状 | 原因 | 处置 |
 |---|---|---|
-| 带标签返回 0 条 | 标签过滤波动（非确定性）；或该文件不带此标签 | 如实记录 `label_zero`；原参数重试一次；仍 0 → 另发无标签独立检索，两次分别落盘；答案写"本次未召回" |
+| 带标签返回 0 条 | 标签过滤波动（非确定性）；或该文件不带此标签 | 如实记录 `label_zero`；原参数重试一次；仍 0 → 另发无标签独立检索（加 `--no-auto-labels`），两次分别落盘；答案写"本次未召回" |
 | 同一查询前后结果不同 | V2 召回非确定（2026-11-05 实测 6→0→6；2026-11-06 复现 0→5） | 多次结果都落盘；结论基于材料而非单次结果；不断言"库里没有" |
 | 返回"502 Bad Gateway"等异常标题 | 抓取失败页入库（带税务标签，稳定出现） | 如实展示来源；不引用其内容；记入问题清单 |
 | 镜像副本缺文号（约 32%） | 多镜像抓取元数据不全 | 引用降级（标题+日期+源网址）或换带文号副本；需要时 `--file` 核对 |
@@ -50,13 +50,12 @@
 | 渲染报错「只认通用 JSON / 请先用 build_report_input 转换」 | 直接把 merge 产物喂给渲染器 | 先 `tax_report_input.py <merge> --run <run> --output input.json` 转换（包装内核 build_report_input：清洗外部网页 + 咨询答复不可引用），再渲染 input.json |
 | 渲染报错「必须用 --run 指定…」 | 没传 `--run` | 渲染/转换统一传 `--run <运行目录>`（相对产物落 run 内） |
 | 「AI 验收有未通过项」 | selfCheck 某项 verdict=fail | 修正答案或补检索，把该项改为 pass 并附证据后重跑 |
-| challenge 走了领题流程（输出带 question） | 注册通行码失效/停用，脚本已自动回落 | 按原领题流程答 `answer` 即可；输出 `keyFallback` 会标明原因 |
-| challenge 返回 SMS_RATE_LIMIT / RESULT_UNKNOWN | 限频或发送结果未确认 | 停点：等用户明确要求或确认收到短信，不自动重发（回落等于再发一次） |
+| OAuth 浏览器无法打开 / 授权被拒 / 超时 | 未完成授权 | 用 `oauth.py login --no-browser` 打印的链接在可用浏览器完成；仍不可用或用户拒绝 → 明确告知仅能通过 OAuth 开通，按 `reference/onboarding_scripts.md` S1b 降级；不得改用其他开通方式 |
 | `check_answer` 报「税率/征收率」 | 句子里有具体税率数字且同一行没有年度或文号；只写“税率档/税率表”不会报 | 给出 `13%`/`百分之十三`/`13个点` 时补 `2026年` 或文号；假设句无需改写 |
 | 研究资料统计显示 0 项 | 内核 1.0.2 解析器只统计「事实/口径」关键词分节下的**表格行**（三级标题会重置分节，列表不计数） | 按 `## 核心事实总表` / `## 数据口径` 二级标题 + 扁平表格重写；表格直接放二级标题下，不用列表、不套三级小标题 |
-| `initialize.py` 返回 `api_key_invalid` / `search_ready=false` | Key 格式合法但已失效（401/403） | 按开通引导重新获取 Key；不要用 `--no-verify-key` 绕过 |
+| `initialize.py` 返回 `api_key_invalid` / `search_ready=false` | Key 格式合法但已失效（401/403） | 按开通引导走 OAuth 重新授权（`python3 scripts/oauth.py login`）；不要用 `--no-verify-key` 绕过 |
 | `initialize.py` 提示「已降级放行」 | 校验请求网络超时/5xx | 可继续，首次检索可能失败；联网后重跑 initialize |
-| `initialize.py` 连续 `search_ready=false`、用户拒绝开通或开通失败 | 凭证不可用 | 先按 S1 引导；仍不可用则按 `reference/onboarding_scripts.md` S1b 效力边界 + `reference/degraded-delivery.md` 降级，不先答税务结论 |
+| `initialize.py` / `bootstrap.py` 连续 `search_ready=false`、用户拒绝开通或开通失败 | 凭证不可用 | 先按短授权卡与自动授权规则处理；仍不可用则按 `reference/onboarding_scripts.md` S1b 效力边界 + `reference/degraded-delivery.md` 降级，不先答税务结论 |
 | `verify_claims.py` 无法执行（脚本缺失／解释器不可用／零输出／报错） | 核验组件不可用，**不是**「校验失败」 | 不伪造 `tax_verify.json`、不改 selfCheck 凑门禁、不沿用旧绿标；按 `reference/degraded-delivery.md` 降级交付并明确告知本次无法交付已核验报告 |
 | `check_answer.py` 无法执行（同上） | 措辞闸门不可用 | 同上降级并标注；不得因措辞检查缺席就当已核验 |
 | 交付后只说了「报告已生成」、没给路径 | 未按交付清单执行 | 逐文件列 delivered 绝对路径（一个文件一行）；未列路径视为未交付 |
@@ -68,7 +67,6 @@
 |---|---|
 | Write 已存在文件失败（宿主要求先 Read） | 用短标识命名 `tax_<任务>_*`，不要固定文件名 |
 | `check_answer.py ... | tail; echo $?` 永远 0 | 管道吞退出码；直接跑，必须截断用 `set -o pipefail` |
-| 渲染报告引用块"未在材料中找到" | 段落裁剪丢段；材料很短别裁剪，必要时 `--no-trim-uncited` |
 | 表格内角标渲染错位 | 表格角标用紧凑上标，或把依据放到表格下方"表内依据"行 |
 
 ## 升级路径

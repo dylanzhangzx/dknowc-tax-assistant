@@ -291,10 +291,14 @@ def verify(claims: List[Dict[str, Any]], sources: List[Dict[str, Any]],
             if source.get("fetch_status") == "failed":
                 local.append(f"来源 {source.get('id')} 抓取失败，不能作为依据")
             # 时效四件套（2026-12-15）：已失效/废止材料不得作现行依据
-            if str(source.get("validity_status") or "").strip() == "已失效或废止":
+            validity_value = str(source.get("validity_status") or "").strip()
+            if validity_value == "已失效或废止":
                 local.append(
                     f"来源 {source.get('id')} 已失效或废止：不得作现行依据"
                     "（须改用替代文件，或明确标注「已废止」及替代文号）")
+            elif "征求意见" in validity_value:
+                local.append(
+                    f"来源 {source.get('id')} 为征求意见材料（非现行有效）：不得作现行依据")
 
         claim_jurisdiction = str(claim.get("jurisdiction") or "").strip()
         if not claim_jurisdiction and cited:
@@ -539,13 +543,17 @@ def main() -> int:
     parser.add_argument("--profile", required=True)
     parser.add_argument("--answer", default="")
     parser.add_argument("--out", help="运行目录（会话工作区）；与 --output 文件名一起用")
+    parser.add_argument("--run", help="运行目录（已存在；与 --out 同义的文档别名）")
     parser.add_argument("--output", default="tax_verify.json",
                         help="输出文件名（配合 --out）或显式输出路径（不得指向 Skill 安装目录）")
     args = parser.parse_args()
+    if args.out and args.run:
+        parser.error("--out 与 --run 只能二选一")
+    run_dir_path = args.out or args.run
 
     def _load_in(value: str) -> Any:
         return json.loads(
-            run_dir.resolve_run_input(value, args.out).read_text(encoding="utf-8")
+            run_dir.resolve_run_input(value, run_dir_path).read_text(encoding="utf-8")
         )
 
     try:
@@ -557,7 +565,7 @@ def main() -> int:
         return 1
     try:
         answer = (
-            run_dir.resolve_run_input(args.answer, args.out).read_text(encoding="utf-8")
+            run_dir.resolve_run_input(args.answer, run_dir_path).read_text(encoding="utf-8")
             if args.answer else ""
         )
     except (OSError, ValueError) as exc:
@@ -583,7 +591,7 @@ def main() -> int:
     )
 
     try:
-        out = run_dir.resolve_write_target(args.output, args.out)
+        out = run_dir.resolve_write_target(args.output, run_dir_path)
     except ValueError as exc:
         parser.error(str(exc))
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -78,9 +78,11 @@ def resolve_auth(mode: str | None = None) -> AuthResult:
             return AuthResult("api_key", "key_file", fkey)
         return AuthResult("none", "", "", "未配置 API Key（--auth-mode api-key）")
     if m == "oauth":
-        tok, _had = _oauth_token()
+        tok, had = _oauth_token()
         if tok:
             return AuthResult("oauth", "oauth", tok)
+        if had:
+            return AuthResult("none", "", "", "OAuth 访问令牌已过期且自动刷新未成功：请稍后重试 python3 scripts/oauth.py refresh；仍失败再运行 python3 scripts/oauth.py login")
         return AuthResult("none", "", "", "OAuth 未登录或已过期：请运行 python3 scripts/oauth.py login")
 
     if m not in ("auto", ""):
@@ -94,7 +96,8 @@ def resolve_auth(mode: str | None = None) -> AuthResult:
         return AuthResult("oauth", "oauth", tok)
     fkey = _file_api_key()
     if fkey:
-        warn = "OAuth 登录态不可用（未登录/已过期），本次回退使用旧 API Key" if had else ""
+        warn = ("OAuth 登录态已过期且自动刷新未成功，本次回退使用旧 API Key"
+                if had else "")
         return AuthResult("api_key", "key_file", fkey, warn)
     return AuthResult("none", "", "", "未检测到可用凭证：请运行 python3 scripts/oauth.py login")
 

@@ -17,7 +17,7 @@
 **阶段二：可信搜索联网模式**——库内（含定向补搜）仍无直接支撑时，独立调用（不与库内路混传）：
 
 ```bash
-python3 scripts/tax_search.py "用户问题原话" --search-channel webSearch --json-only \
+python3 scripts/tax_search.py --query "用户问题原话" --search-channel webSearch --json-only \
   --run ./runs/<任务>-<时间> --output tax_search_web.json
 ```
 

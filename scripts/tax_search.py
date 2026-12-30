@@ -47,6 +47,11 @@ BAD_TITLE_WORDS = (
 )
 # 全文返回的字符上限：防超长全文挤爆下游报告；截断时在产物里如实标注
 MAX_FULL_TEXT_CHARS = 60000
+# 标题尾部的版本/修正标记（如「中华人民共和国个人所得税法（2018年修正）」）
+_EDITION_SUFFIX_RE = re.compile(r"[（(]\s*(?:19|20)\d{2}\s*年?\s*(?:修正|修订|修改)\s*[）)]\s*$")
+# 征求意见材料不是现行有效文件，统一标注（避免被当成「现行有效」引用）
+DRAFT_STATUS_LABEL = "征求意见（非现行有效）"
+_DRAFT_MARKERS = ("征求意见", "征求意见稿")
 
 
 # ---------- 工具 ----------
@@ -109,6 +114,33 @@ def strip_agency_prefix(normalized: str) -> str:
                 changed = True
                 break
     return text
+
+
+def strip_agency_prefix_text(text: str) -> str:
+    """去掉标题开头的部委前缀（保留「关于…」正文与原有空格；用于 policy-filter 放宽重试）。"""
+    t = str(text or "").strip()
+    changed = True
+    while changed:
+        changed = False
+        for word in _AGENCY_PREFIXES:
+            for sep in (" ", "\u3000", ""):
+                if t.startswith(word + sep) and len(t) > len(word) + len(sep):
+                    t = t[len(word) + len(sep):].strip()
+                    changed = True
+                    break
+            if changed:
+                break
+    return t
+
+
+def strip_edition_suffix(text: str) -> str:
+    """去掉标题尾部的「（YYYY年修正/修订）」（如「中华人民共和国个人所得税法（2018年修正）」）。"""
+    return _EDITION_SUFFIX_RE.sub("", str(text or "")).strip()
+
+
+def is_draft_title(title: str) -> bool:
+    """标题标明征求意见的材料（含「（已结束）」）不是现行有效文件。"""
+    return any(marker in str(title or "") for marker in _DRAFT_MARKERS)
 
 
 def title_score(title: str, target: str) -> int:
@@ -183,11 +215,13 @@ def pick_copy(target: str, candidates: List[Dict[str, Any]]) -> Dict[str, Any]:
         status = str(c.get("validityStatus") or "")
         written = parse_date(c.get("writtenDate"))
         length = int(c.get("contentLength") or 0)
+        # 同一标题多版本（如个人所得税法 1993/1999/2005/2007/2011/2018 修正）按成文日期优先：
+        # 日期分不再封顶在 5 年，避免旧版正文更长时把最新修正版挤掉（2026-12-29 反馈）。
         score = ts * 10 + min(length / 10000.0, 5.0)
         if status == "EXPIRED_OR_REPEALED":
             score -= 8
         if written:
-            score += min((written - date(2000, 1, 1)).days / 365.0, 5.0)  # 新文件微加分
+            score += (written - date(2000, 1, 1)).days / 365.0
         scored.append((score, c))
     if not scored:
         raise client.TaxApiError("resolve", f"「{target}」的候选均被标题规则排除")
@@ -200,6 +234,12 @@ def build_fulltext_article(target: str, cand: Dict[str, Any], text: str, version
     body_text = text[:MAX_FULL_TEXT_CHARS] if truncated else text
     source_url = str(cand.get("sourceUrl") or "")
     written = parse_date(cand.get("writtenDate"))
+    status_raw = str(cand.get("validityStatus") or "").strip()
+    status_label = validity_status_label(status_raw) or status_raw
+    expired = status_raw.upper() == "EXPIRED_OR_REPEALED"
+    verify_note = "原文取自全文下载" + ("；超长已截断，完整全文请再跑 --file" if truncated else "")
+    if expired:
+        verify_note += "；该文件已失效或废止（已过执行期），不得据此作答现行口径，请改用现行有效文件"
     return {
         "文章Id": str(cand.get("encryptedFileId") or ""),
         "文章类型": "policy",
@@ -211,9 +251,10 @@ def build_fulltext_article(target: str, cand: Dict[str, Any], text: str, version
         "文号": str(cand.get("documentNumber") or ""),
         "生效日期": str(cand.get("effectiveDate") or ""),
         "文件标签": cand.get("policyTopicTags") or [],
-        "版本状态": str(cand.get("validityStatus") or ""),
+        "版本状态": status_label,
+        "时效状态": status_label,
         "历次版本数": len(versions),
-        "核验": ("原文取自全文下载" + ("；超长已截断，完整全文请再跑 --file" if truncated else "")),
+        "核验": verify_note,
         "检索通道": "深知税务检索·全文",
         "检索类型": "tax-fulltext",
         "段落": [{"id": 1, "标题": "全文", "内容": body_text, "匹配等级": "原文"}],
@@ -227,16 +268,19 @@ def run_fulltext(target: str, max_chars: Optional[int] = None) -> Dict[str, Any]
         MAX_FULL_TEXT_CHARS = max_chars
     # 条件筛选的标题匹配对长标题偏严：全名 → 去"关于"前缀 → 去"中华人民共和国"前缀逐步放宽
     variants: List[str] = [target]
-    if "关于" in target:
-        variants.append(target.split("关于", 1)[1])
-    if target.startswith("中华人民共和国"):
-        variants.append(target[len("中华人民共和国"):])
+    base_target = strip_edition_suffix(target)
+    if base_target and base_target != target:
+        variants.append(base_target)
+    for candidate in list(variants):
+        if "关于" in candidate:
+            variants.append(candidate.split("关于", 1)[1])
+        if candidate.startswith("中华人民共和国"):
+            variants.append(candidate[len("中华人民共和国"):])
+    variants = list(dict.fromkeys(v.strip() for v in variants if v.strip()))
     candidates: Dict[str, Dict[str, Any]] = {}
     for variant in variants:
-        if not variant.strip():
-            continue
         try:
-            items = client.filter_policies(variant.strip(), limit=30)
+            items = client.filter_policies(variant, limit=30)
         except client.TaxApiError:
             continue
         for item in items:
@@ -245,7 +289,8 @@ def run_fulltext(target: str, max_chars: Optional[int] = None) -> Dict[str, Any]
                 candidates[fid] = item
     if not candidates:
         raise client.TaxApiError("resolve", f"政策条件筛选未找到标题包含「{target}」的文件")
-    cand = pick_copy(target, list(candidates.values()))
+    # 选副本用去掉「（YYYY年修正）」后的标题打分（否则带年份后缀的目标标题匹配度为 0）
+    cand = pick_copy(base_target or target, list(candidates.values()))
     versions: List[Dict[str, Any]] = []
     try:
         versions = client.query_versions(str(cand.get("encryptedFileId") or "")).get("versions") or []
@@ -261,6 +306,11 @@ def run_fulltext(target: str, max_chars: Optional[int] = None) -> Dict[str, Any]
         "selected_file_id": str(cand.get("encryptedFileId") or ""),
         "selected_title": str(cand.get("title") or ""),
         "selected_status": str(cand.get("validityStatus") or ""),
+        "selected_status_label": article.get("时效状态") or "",
+        "validity_notice": (
+            "该文件已失效或废止（已过执行期）；不得据此作答现行口径，请用 --query 检索同主题现行有效文件"
+            if str(cand.get("validityStatus") or "").strip().upper() == "EXPIRED_OR_REPEALED" else ""
+        ),
         "versions_count": len(versions),
         "truncated": len(text) > MAX_FULL_TEXT_CHARS,
     }
@@ -350,6 +400,10 @@ def build_semantic_articles(body: Dict[str, Any], search_channel: str = "") -> L
         if label:
             article["版本状态"] = label
             article["时效状态"] = label
+        # 征求意见材料（含「已结束」）不得标「现行有效」（2026-12-29 反馈）
+        if is_draft_title(str(article.get("文章标题") or "")):
+            article["版本状态"] = DRAFT_STATUS_LABEL
+            article["时效状态"] = DRAFT_STATUS_LABEL
         # V2 的段落字段已是原文原段；统一匹配等级文案，避免渲染层把它当低置信段落
         for para in article.get("段落") or []:
             if isinstance(para, dict) and not para.get("匹配等级"):
@@ -387,10 +441,14 @@ def enrich_validity_status(articles: List[Dict[str, Any]], enabled: bool = True,
             best = cache[title]
         else:
             stats["attempted"] += 1
-            # 同一标题可能因「财政部税务总局」无空格在 policy-filter 查不到 → 补空格重试一次
+            # 同一标题可能因「财政部税务总局」无空格在 policy-filter 查不到 → 补空格重试；
+            # 带部委前缀的完整标题在 policy-filter 容易 0 命中 → 去前缀（保留「关于…」）再试
             variants = [title]
             if title.startswith("财政部税务总局"):
                 variants.append("财政部 税务总局" + title[len("财政部税务总局"):])
+            stripped_title = strip_agency_prefix_text(title)
+            if stripped_title and stripped_title != title:
+                variants.append(stripped_title)
             items = []
             try:
                 for variant in variants:
@@ -424,6 +482,103 @@ def enrich_validity_status(articles: List[Dict[str, Any]], enabled: bool = True,
         else:
             stats["uncertain"] += 1
     return stats
+
+
+def _repeal_match(sentence: str, target: Dict[str, Any]) -> bool:
+    """废止句是否**确实**指向该文：完整规范化文号命中，或完整/去机关前缀标题命中。
+
+    不能只用 (年份, 序号)：不同发文机关常同年同序号（如「财政部 税务总局公告2023年第1号」
+    与「国家税务总局公告2023年第1号」），仅按 year+num 会按返回顺序误标。
+    废止句实测常写「《文件全称》（2019年第2号）同时废止」，故标题匹配必须保留。
+    """
+    sent = _docno_norm(sentence)
+    if not sent:
+        return False
+    full_no = _docno_norm(target.get("文号") or target.get("发文字号") or "")
+    if len(full_no) >= 6 and full_no in sent:
+        return True
+    raw_title = _docno_norm(target.get("文章标题") or "")
+    title_variants = {raw_title, strip_agency_prefix(raw_title)}
+    return any(len(t) >= 8 and t in sent for t in title_variants if t)
+
+
+def apply_repeal_relations(articles: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """同批材料交叉扫描明文废止关系（2026-12-29 反馈）。
+
+    检索结果里常有新公告写明「《旧公告》（2019年第2号）同时废止」，但库内旧件的
+    validityStatus 仍标 OTHER。这里只依据同批材料原文（含「废止」的句子 + 该句文号）
+    把命中的同批旧件改标「已失效或废止」并留依据；不臆测批外文件。
+
+    2026-12-29 复核修正：文号索引保留同 (年,序号) 的全部候选；匹配必须额外满足
+    「完整规范化文号出现在句内」或「该篇完整/去机关前缀标题出现在句内」，
+    不能仅凭 year+num 改状态；只有「（2023年第1号）」而无标题/完整文号时宁可不标。
+    """
+    index: Dict[Tuple[str, int], List[Dict[str, Any]]] = {}
+    for article in articles:
+        for key in docno_keys(article.get("文号") or article.get("发文字号") or ""):
+            bucket = index.setdefault(key, [])
+            if article not in bucket:
+                bucket.append(article)
+    stats: Dict[str, Any] = {"checked": 0, "marked": 0, "marked_ids": []}
+    if not index:
+        return stats
+    for source in articles:
+        text = "\n".join(
+            str(p.get("内容") or "") for p in (source.get("段落") or []) if isinstance(p, dict)
+        )
+        if "废止" not in text:
+            continue
+        stats["checked"] += 1
+        sentences = [s for s in re.split(r"[。\n；;]", text) if s.strip()]
+        for idx, sentence in enumerate(sentences):
+            if "废止" not in sentence:
+                continue
+            context = sentence
+            keys = docno_keys(sentence)
+            if not keys and idx > 0:
+                context = sentences[idx - 1] + sentence
+                keys = docno_keys(context)
+            for key in keys:
+                for target in index.get(key, []):
+                    if target is source:
+                        continue
+                    if str(target.get("版本状态") or "").strip() == "已失效或废止":
+                        continue
+                    if not _repeal_match(context, target):
+                        continue
+                    target["版本状态"] = "已失效或废止"
+                    target["时效状态"] = "已失效或废止"
+                    target["时效依据"] = (
+                        f"同批《{source.get('文章标题') or ''}》载明废止：{snippet(context, 120)}"
+                    )
+                    stats["marked"] += 1
+                    stats["marked_ids"].append(
+                        str(target.get("文章Id") or target.get("文章标题") or "")
+                    )
+    return stats
+
+TAX_FAMILY_LABEL = "政策/主题标签/财政、金融、审计/税务"
+SOCIAL_FAMILY_LABEL = "政策/主题标签/劳动、人事、监察/社会保障"
+_SOCIAL_HINTS = (
+    "社保", "社会保险", "养老保险", "医疗保险", "工伤保险", "失业保险", "生育保险",
+    "公积金", "缴费基数", "灵活就业",
+)
+_TAX_HINTS = (
+    "税", "个税", "附加扣除", "汇算清缴", "纳税", "发票", "留抵", "退税", "减税",
+    "降费", "起征点", "小规模纳税人", "一般纳税人",
+)
+
+
+def infer_default_labels(query: str) -> List[str]:
+    """未传 --policy-labels 时按提问推断标签族围栏（2026-12-29 反馈：默认无标签会召回跨域无关文件）。"""
+    text = str(query or "")
+    has_tax = any(k in text for k in _TAX_HINTS)
+    has_social = any(k in text for k in _SOCIAL_HINTS)
+    if has_social and not has_tax:
+        return [SOCIAL_FAMILY_LABEL]
+    if has_tax:
+        return [TAX_FAMILY_LABEL]
+    return []
 
 
 def output_body(query: str, ref: str, articles: List[Dict[str, Any]], tax_meta: Dict[str, Any]) -> Dict[str, Any]:
@@ -524,6 +679,12 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         print("阶段二（联网检索）不使用 policyLabels：联网网页不携带库内标签，已忽略标签参数",
               file=sys.stderr)
         labels = []
+    # 未传 --policy-labels 时按提问推断标签族（2026-12-29 反馈：默认无标签会召回跨域无关文件）
+    labels_inferred = False
+    auto_labels_disabled = bool(getattr(args, "no_auto_labels", False))
+    if not labels and not args.search_channel and not auto_labels_disabled:
+        labels = infer_default_labels(query)
+        labels_inferred = bool(labels)
     # 地域参数：客户端只接受单值；行政区划码/多值/非法地名由 normalize_service_area 直接 exit 2
     area = client.normalize_service_area(args.service_area)
     body = client.semantic_search(
@@ -538,6 +699,21 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         print(f"检索结果：带标签 {labels} 返回 0 条（按契约不作静默降级；如需无标签结果请另发一次检索）",
               file=sys.stderr)
     articles = build_semantic_articles(body, args.search_channel or "")
+    labels_fallback = False
+    if labels_inferred and not articles:
+        # 推断标签 0 命中：另发一次无标签检索并留痕（不静默降级）
+        body = client.semantic_search(
+            query,
+            limit_articles=args.limit_articles,
+            segment_count=args.segment_count,
+            service_area=area,
+            policy_labels=None,
+            search_channel=(args.search_channel or None),
+        )
+        articles = build_semantic_articles(body, args.search_channel or "")
+        labels_fallback = True
+        print(f"检索结果：推断标签 {labels} 返回 0 条，已补发无标签检索（{len(articles)} 条）",
+              file=sys.stderr)
     # 完整文号置顶：提问里给了文号时，命中原文不再被配套公告挤到后面
     docno_priority = prioritize_docno_matches(articles, query)
     # 时效状态补查：V2 不返回 validityStatus 时，按标题调 policy-filter 补
@@ -545,10 +721,28 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     if not args.search_channel:
         validity_stats = enrich_validity_status(
             articles, enabled=not getattr(args, "no_validity_enrich", False))
+    # 同批原文交叉扫描「废止」条款，联动改标同批旧件（2026-12-29 反馈）
+    repeal_stats = apply_repeal_relations(articles) if not args.search_channel else {
+        "checked": 0, "marked": 0, "marked_ids": []}
     for article in articles:
         article["_检索地域"] = area or "全国"
         article["_region_class"] = classify_article_region(article, [area] if area else [])
     region_stats = summarize_regions(articles)
+    region_notice = (
+        "检索地域不是硬过滤：传地域仍会返回全国适用文件；"
+        "作答须把「本地口径」与「全国适用」分开呈现" if area else ""
+    )
+    if area and region_stats.get(REGION_LOCAL, 0) == 0:
+        _n_nation = region_stats.get(REGION_NATIONWIDE, 0)
+        _n_other = region_stats.get(REGION_OTHER, 0)
+        _counts = [f"本地口径 0 篇", f"全国适用 {_n_nation} 篇"]
+        if _n_other:
+            _counts.append(f"其他地区 {_n_other} 篇")
+        region_notice = (
+            f"「{area}」无专门本地口径文件（{'，'.join(_counts)}）；"
+            "作答须明确提示用户：本地无专门口径、按全国口径执行"
+            + ("，其他地区材料单列不得当本地口径" if _n_other else "")
+        )
     # 校验返回的文件标签是否都在目录里（目录外标签说明数据侧有一致性问题）
     tag_unknown = []
     if tag_catalog:
@@ -562,15 +756,14 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
     meta = {
         "mode": "semantic",
         "query": query,
-        "policy_labels": labels,
+        "policy_labels": [] if labels_fallback else labels,
+        "policy_labels_inferred": labels_inferred,
+        "policy_labels_fallback": labels_fallback,
         "service_area": area or "",
         "service_areas": [area] if area else [],
         "region_stats": region_stats,
         "region_details": [],
-        "region_notice": (
-            "检索地域不是硬过滤：传地域仍会返回全国适用文件；"
-            "作答须把「本地口径」与「全国适用」分开呈现" if area else ""
-        ),
+        "region_notice": region_notice,
         "search_channel": args.search_channel or "",
         "tid": body.get("tid") or "",
         "article_count": len(articles),
@@ -580,6 +773,7 @@ def run(args: argparse.Namespace) -> Dict[str, Any]:
         "tag_unknown": tag_unknown,
         "label_zero": bool(body.get("_tax_label_zero")),
         "validity_enrich": validity_stats,
+        "validity_cross": repeal_stats,
         "docno_priority": docno_priority,
     }
     return output_body(query, ref_date, articles, meta)
@@ -592,6 +786,7 @@ def main() -> None:
     parser.add_argument("--query", help="检索词：一税种/一事项一条聚焦短查询（主路）")
     parser.add_argument("--file", help="文件标题：全文兜底（政策条件筛选→正文→全文下载），不切条")
     parser.add_argument("--policy-labels", default="", help="标签过滤（完整路径，逗号分隔）。税务族=政策/主题标签/财政、金融、审计/税务；社保族=政策/主题标签/劳动、人事、监察/社会保障；可传短名自动解析")
+    parser.add_argument("--no-auto-labels", action="store_true", help="禁用未传 --policy-labels 时的税务/社保标签自动推断（需要真正无标签检索或 A/B 对照时使用）")
     parser.add_argument("--service-area", default="",
                         help="地域（规范中文地名或常用短名，如 北京市/北京）；只接受单值，多地域请分别调用后合并。全国不传")
     parser.add_argument("--search-channel", default="", choices=["", "webSearch", "govSearch", "wxSearch"],
@@ -653,6 +848,10 @@ def main() -> None:
             for _d in _meta.get("region_details") or []:
                 print(f"  - {_d['service_area']}：本地 {_d.get('本地口径', 0)} / "
                       f"全国 {_d.get('全国适用', 0)} / 其他 {_d.get('其他地区', 0)}")
+            if _meta.get("region_notice"):
+                print(f"地域提示：{_meta['region_notice']}")
+        if _meta.get("validity_notice"):
+            print(f"时效提示：{_meta['validity_notice']}")
         for idx, article in enumerate(data.get("检索文章") or [], start=1):
             print(f"{idx}. {article.get('文章标题')}｜{article.get('文号') or article.get('数据源')}｜{article.get('发布日期')}")
             for para in (article.get("段落") or [])[:1]:
